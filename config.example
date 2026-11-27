@@ -1,0 +1,22 @@
+# Pigeon's config: what it does, and the ntfy credentials. Copy it to
+# ~/.config/pigeon/config, or point PIGEON_CONFIG at it, and chmod 600 it.
+#
+# Pigeon parses this file and never sources it. A value may be quoted with
+# '...' or "..." (no escapes inside). As in the shell, a # that follows
+# whitespace starts a comment, so `KEY=   # note` is empty, while a # inside
+# a value, as in a password, needs no quotes.
+#
+# Without this file, Pigeon still colors tabs and toggles AFK, and sends no
+# pushes. `pigeon status` shows what it read; `pigeon notify-test` sends one
+# test push.
+
+NTFY_SERVER=https://ntfy.sh   # or your own server
+NTFY_TOPIC=                   # required to send; on ntfy.sh, make it hard to guess
+NTFY_TOKEN=                   # optional: tk_... access token
+NTFY_USER=                    # optional: basic auth instead of a token
+NTFY_PASSWORD=
+NTFY_STATES=needs-input,needs-approval,done
+NTFY_DELAY=10                 # settle seconds; 0 sends at once
+METHOD_NTFY=afk               # always | afk | off
+AFK_WHEN_DETACHED=off         # on: AFK whenever no tmux client is attached
+AFK_IDLE_MINUTES=0            # N > 0: AFK when no attached client has had input for N minutes

@@ -1,0 +1,10 @@
+{
+  "session_id": "00000000-0000-4000-8000-00000000-0001",
+  "transcript_path": "/home/user/.claude/projects/-home-user-src-demo/00000000-0000-4000-8000-00000000-0001.jsonl",
+  "cwd": "/home/user/src/demo",
+  "prompt_id": "10000000-0000-4000-8000-00000000-0002",
+  "hook_event_name": "StopFailure",
+  "error": "rate_limit",
+  "error_details": "429 rate_limit_error",
+  "last_assistant_message": "Partial answer that must never reach a push."
+}

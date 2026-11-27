@@ -1,0 +1,18 @@
+{
+  "session_id": "00000000-0000-4000-8000-00000000-0001",
+  "transcript_path": "/home/user/.claude/projects/-home-user-src-demo/00000000-0000-4000-8000-00000000-0001.jsonl",
+  "cwd": "/home/user/src/demo",
+  "scratchpad_dir": "/tmp/claude-1000/-home-user-src-demo/00000000-0000-4000-8000-00000000-0001/scratchpad",
+  "prompt_id": "10000000-0000-4000-8000-00000000-0008",
+  "permission_mode": "plan",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Write",
+  "tool_input": {
+    "file_path": "/home/user/.claude/plans/plan-creating-a-file-agile-mccarthy.md",
+    "content": "Create `hello.txt` in the working directory containing the word `hi`.\n"
+  },
+  "tool_use_id": "toolu_fixture-0010"
+}

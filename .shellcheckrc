@@ -1,0 +1,9 @@
+# Follow `source` lines. Paths in `# shellcheck source=` directives are
+# resolved from the directory of the file that holds them.
+external-sources=true
+source-path=SCRIPTDIR
+
+# SC1010 flags the word `done` used as an argument. `done` is one of
+# Pigeon's states, so it is an argument everywhere (`pigeon state claude
+# done`). A real missing `;` before `done` is a syntax error the tests hit.
+disable=SC1010

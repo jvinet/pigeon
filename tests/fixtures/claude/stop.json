@@ -1,0 +1,16 @@
+{
+  "session_id": "00000000-0000-4000-8000-00000000-0001",
+  "transcript_path": "/home/user/.claude/projects/-home-user-src-demo/00000000-0000-4000-8000-00000000-0001.jsonl",
+  "cwd": "/home/user/src/demo",
+  "scratchpad_dir": "/tmp/claude-1000/-home-user-src-demo/00000000-0000-4000-8000-00000000-0001/scratchpad",
+  "prompt_id": "10000000-0000-4000-8000-00000000-0018",
+  "permission_mode": "default",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "Stop",
+  "stop_hook_active": false,
+  "last_assistant_message": "The command ran as you asked and failed as expected, since the path doesn't exist:\n\n```\nls: cannot access '/nonexistent-pigeon-probe': No such file or directory\n```\n\nExit code 2.\n\nTwo earlier `ping -c 40 127.0.0.1` attempts were rejected when I tried them, so I haven't run that one. Tell me if you want me to try it again.",
+  "background_tasks": [],
+  "session_crons": []
+}

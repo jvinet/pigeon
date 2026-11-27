@@ -1,0 +1,12 @@
+# Editors and OS
+.idea/
+.vscode/*
+!.vscode/settings.json
+.DS_Store
+*~
+
+# Claude Code — per-developer local overrides (shared config is committed)
+.claude/settings.local.json
+
+# Python bytecode (tests/mutate.py)
+__pycache__/

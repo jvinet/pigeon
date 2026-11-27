@@ -1,0 +1,33 @@
+{
+  "session_id": "00000000-0000-4000-8000-00000000-0001",
+  "transcript_path": "/home/user/.claude/projects/-home-user-src-demo/00000000-0000-4000-8000-00000000-0001.jsonl",
+  "cwd": "/home/user/src/demo",
+  "scratchpad_dir": "/tmp/claude-1000/-home-user-src-demo/00000000-0000-4000-8000-00000000-0001/scratchpad",
+  "prompt_id": "10000000-0000-4000-8000-00000000-0002",
+  "permission_mode": "auto",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "PreToolUse",
+  "tool_name": "AskUserQuestion",
+  "tool_input": {
+    "questions": [
+      {
+        "question": "Which color do you prefer?",
+        "header": "Color",
+        "options": [
+          {
+            "label": "Red",
+            "description": "Choose red"
+          },
+          {
+            "label": "Blue",
+            "description": "Choose blue"
+          }
+        ],
+        "multiSelect": false
+      }
+    ]
+  },
+  "tool_use_id": "toolu_fixture-0003"
+}

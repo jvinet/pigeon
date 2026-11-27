@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+# pigeon: tells you when an AI agent running in tmux changes state.
+# See the README for the commands, and docs/design/pigeon.md for the design.
+#
+# The commands an agent runs (state) are in event mode: nothing on stdout,
+# errors in the log, exit status 0. The rest are for people.
+
+set -u
+
+# The release, which `pigeon version` prints.
+PIGEON_VERSION=1.0.0
+
+# Find the checkout, following symlinks: `readlink -f` is missing on older
+# macOS. Parameter expansion, not dirname, keeps the hot path free of forks.
+pigeon_bin=${BASH_SOURCE[0]}
+while [ -L "$pigeon_bin" ]; do
+	pigeon_link=$(readlink "$pigeon_bin")
+	case $pigeon_link in
+	/*) pigeon_bin=$pigeon_link ;;
+	*) pigeon_bin=${pigeon_bin%/*}/$pigeon_link ;;
+	esac
+done
+case $pigeon_bin in
+*/*) PIGEON_ROOT=${pigeon_bin%/*}/.. ;;
+*) PIGEON_ROOT=.. ;;
+esac
+
+# shellcheck source=../lib/common.sh
+. "$PIGEON_ROOT/lib/common.sh"
+# shellcheck source=../lib/tmux.sh
+. "$PIGEON_ROOT/lib/tmux.sh"
+
+pigeon_usage() {
+	printf '%s\n' \
+		'usage: pigeon <command> [args]' \
+		'' \
+		'  state <agent> <running|needs-input|done|off> [--wait TEXT] [--error TYPE] [--pid PID]' \
+		"                    set the state of the agent's pane, which TMUX_PANE names (agents run this)" \
+		'  hook claude       read a Claude Code hook payload on stdin (Claude Code runs this)' \
+		'  hook hangman <wait|end>' \
+		"                    a hangman request starts or stops waiting on the operator (hangman's notify runs this)" \
+		'  install <claude|pi|opencode|all>' \
+		"                    wire Pigeon into a harness's config, saving a copy first" \
+		'  uninstall <claude|pi|opencode|all>' \
+		'                    remove exactly what install added' \
+		'  afk [on|off|toggle|status]' \
+		'                    manual AFK, as <prefix> BSpace toggles it; status shows effective AFK' \
+		'  notify-test       send one test push through the configured ntfy server' \
+		'  panes [--client CLIENT | --popup CLIENT]' \
+		'                    the panes with an agent, to pick one: Enter takes you there (<prefix> P opens it in a popup)' \
+		'  status            pane states, and whether tmux and each harness run this checkout' \
+		'  reset             clear all Pigeon state on this tmux server' \
+		'  version           the release, and the commit this checkout is at' \
+		'  help              this text'
+}
+
+# pigeon_version: prints the release, and the commit when this checkout is a
+# git clone, as TPM keeps it: `pigeon 1.0.0 (db7dede)`, with -dirty when a
+# tracked file differs from that commit. Only the checkout's own .git counts:
+# a copy kept inside another repository is not at that repository's commit.
+pigeon_version() {
+	local commit=
+	if [ -e "$PIGEON_ROOT/.git" ]; then
+		# Tags are left out: the release is PIGEON_VERSION, and the commit
+		# says exactly which code runs.
+		commit=$(git -C "$PIGEON_ROOT" describe --always --dirty --exclude='*' 2>/dev/null)
+	fi
+	printf 'pigeon %s%s\n' "$PIGEON_VERSION" "${commit:+ ($commit)}"
+}
+
+pigeon_cmd=${1:-help}
+[ $# -eq 0 ] || shift
+case $pigeon_cmd in
+state)
+	# shellcheck source=../lib/state.sh
+	. "$PIGEON_ROOT/lib/state.sh"
+	pigeon_event_mode
+	pigeon_state_cmd "$@"
+	;;
+hook)
+	# shellcheck source=../lib/state.sh
+	. "$PIGEON_ROOT/lib/state.sh"
+	pigeon_event_mode
+	case ${1-} in
+	claude)
+		# shellcheck source=../lib/hooks/claude.sh
+		. "$PIGEON_ROOT/lib/hooks/claude.sh"
+		pigeon_hook_claude
+		;;
+	hangman)
+		shift
+		# shellcheck source=../lib/hooks/hangman.sh
+		. "$PIGEON_ROOT/lib/hooks/hangman.sh"
+		pigeon_hook_hangman "$@"
+		;;
+	*) pigeon_complain "pigeon hook: unknown harness: ${1-}; usage: pigeon hook claude, or pigeon hook hangman <wait|end>" ;;
+	esac
+	;;
+install | uninstall)
+	# shellcheck source=../lib/install.sh
+	. "$PIGEON_ROOT/lib/install.sh"
+	pigeon_install_cmd "$pigeon_cmd" "$@"
+	;;
+afk)
+	# shellcheck source=../lib/config.sh
+	. "$PIGEON_ROOT/lib/config.sh"
+	# shellcheck source=../lib/afk.sh
+	. "$PIGEON_ROOT/lib/afk.sh"
+	pigeon_afk_cmd "$@"
+	;;
+notify-test)
+	# shellcheck source=../lib/dispatch.sh
+	. "$PIGEON_ROOT/lib/dispatch.sh"
+	pigeon_notify_test
+	;;
+panes)
+	# shellcheck source=../lib/state.sh
+	. "$PIGEON_ROOT/lib/state.sh"
+	# shellcheck source=../lib/panes.sh
+	. "$PIGEON_ROOT/lib/panes.sh"
+	pigeon_panes_cmd "$@"
+	;;
+status)
+	# shellcheck source=../lib/state.sh
+	. "$PIGEON_ROOT/lib/state.sh"
+	# shellcheck source=../lib/install.sh
+	. "$PIGEON_ROOT/lib/install.sh"
+	# shellcheck source=../lib/config.sh
+	. "$PIGEON_ROOT/lib/config.sh"
+	# shellcheck source=../lib/afk.sh
+	. "$PIGEON_ROOT/lib/afk.sh"
+	# shellcheck source=../lib/panes.sh
+	. "$PIGEON_ROOT/lib/panes.sh"
+	# shellcheck source=../lib/status.sh
+	. "$PIGEON_ROOT/lib/status.sh"
+	pigeon_status "$@"
+	;;
+reset)
+	# shellcheck source=../lib/state.sh
+	. "$PIGEON_ROOT/lib/state.sh"
+	pigeon_reset "$@"
+	;;
+version | --version)
+	pigeon_version
+	;;
+help | -h | --help)
+	pigeon_usage
+	;;
+*)
+	printf 'pigeon: unknown command: %s\n\n' "$pigeon_cmd" >&2
+	pigeon_usage >&2
+	exit 2
+	;;
+esac

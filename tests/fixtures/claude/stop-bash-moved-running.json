@@ -1,0 +1,24 @@
+{
+  "session_id": "00000000-0000-4000-8000-00000000-0002",
+  "transcript_path": "/home/user/.claude/projects/-home-user-src-demo/00000000-0000-4000-8000-00000000-0002.jsonl",
+  "cwd": "/home/user/src/demo",
+  "scratchpad_dir": "/tmp/claude-1000/-home-user-src-demo/00000000-0000-4000-8000-00000000-0002/scratchpad",
+  "prompt_id": "10000000-0000-4000-8000-00000000-0101",
+  "permission_mode": "auto",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "Stop",
+  "stop_hook_active": false,
+  "last_assistant_message": "The command was moved to the background (ID bax4nwmsk) and is still running. I'll wait for the completion notice before replying.",
+  "background_tasks": [
+    {
+      "id": "bax4nwmsk",
+      "type": "shell",
+      "status": "running",
+      "description": "Sleep 20 seconds then print marker",
+      "command": "python3 -c \"import time; time.sleep(20); print('moved-done')\""
+    }
+  ],
+  "session_crons": []
+}

@@ -1,0 +1,10 @@
+{
+  "session_id": "00000000-0000-4000-8000-00000000-0001",
+  "transcript_path": "/home/user/.claude/projects/-home-user-src-demo/00000000-0000-4000-8000-00000000-0001.jsonl",
+  "cwd": "/home/user/src/demo",
+  "scratchpad_dir": "/tmp/claude-1000/-home-user-src-demo/00000000-0000-4000-8000-00000000-0001/scratchpad",
+  "prompt_id": "10000000-0000-4000-8000-00000000-0002",
+  "hook_event_name": "Notification",
+  "message": "MCP server \"demo\" wants you to open a URL",
+  "notification_type": "elicitation_url_dialog"
+}

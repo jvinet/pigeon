@@ -1,0 +1,21 @@
+{
+  "session_id": "00000000-0000-4000-8000-00000000-0001",
+  "transcript_path": "/home/user/.claude/projects/-home-user-src-demo/00000000-0000-4000-8000-00000000-0001.jsonl",
+  "cwd": "/home/user/src/demo",
+  "scratchpad_dir": "/tmp/claude-1000/-home-user-src-demo/00000000-0000-4000-8000-00000000-0001/scratchpad",
+  "prompt_id": "10000000-0000-4000-8000-00000000-0018",
+  "permission_mode": "default",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "PostToolUseFailure",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "ls /nonexistent-pigeon-probe",
+    "description": "List nonexistent probe path"
+  },
+  "tool_use_id": "toolu_fixture-0019",
+  "error": "Exit code 2\nls: cannot access '/nonexistent-pigeon-probe': No such file or directory",
+  "is_interrupt": false,
+  "duration_ms": 37
+}

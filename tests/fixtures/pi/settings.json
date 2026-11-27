@@ -1,0 +1,10 @@
+{
+  "extensions": [
+    "/home/user/src/hangman/integrations/pi/hangman.ts"
+  ],
+  "defaultProvider": "opencode",
+  "defaultModel": "some-model",
+  "hideThinkingBlock": true,
+  "lastChangelogVersion": "1.6.0",
+  "theme": "dark"
+}

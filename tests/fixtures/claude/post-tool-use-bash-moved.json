@@ -1,0 +1,29 @@
+{
+  "session_id": "00000000-0000-4000-8000-00000000-0002",
+  "transcript_path": "/home/user/.claude/projects/-home-user-src-demo/00000000-0000-4000-8000-00000000-0002.jsonl",
+  "cwd": "/home/user/src/demo",
+  "scratchpad_dir": "/tmp/claude-1000/-home-user-src-demo/00000000-0000-4000-8000-00000000-0002/scratchpad",
+  "prompt_id": "10000000-0000-4000-8000-00000000-0101",
+  "permission_mode": "auto",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "python3 -c \"import time; time.sleep(20); print('moved-done')\"",
+    "timeout": 5000,
+    "description": "Sleep 20 seconds then print marker"
+  },
+  "tool_response": {
+    "stdout": "",
+    "stderr": "",
+    "interrupted": false,
+    "isImage": false,
+    "noOutputExpected": false,
+    "backgroundTaskId": "bax4nwmsk",
+    "timedOutAfterMs": 5000
+  },
+  "tool_use_id": "toolu_fixture-0101",
+  "duration_ms": 5050
+}
