@@ -424,7 +424,7 @@ pigeon version       # the release, and the commit this checkout is at
 ```
 
 `pigeon version` prints the release and, when Pigeon runs from a git clone,
-the clone's commit: `pigeon 1.0.0 (db7dede)`. The commit ends in `-dirty` when
+the clone's commit: `pigeon 1.1.0 (db7dede)`. The commit ends in `-dirty` when
 a tracked file has changed since.
 
 `pigeon panes --popup CLIENT` opens the list in a popup on CLIENT, a name from
