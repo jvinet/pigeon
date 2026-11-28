@@ -14,8 +14,10 @@ window) and shows a small marker while the agent works. While you are AFK, it
 also pushes a notification to your phone through [ntfy](https://ntfy.sh). Each
 notification method is a module, so a new one needs no change to the core.
 
-It supports Claude Code, Pi and OpenCode, and hangman, whose client runs
-`pigeon hook hangman` through its `notify` setting. It was written to replace
+It supports Claude Code, Pi, OpenCode and hax, and hangman, whose client runs
+`pigeon hook hangman` through its `notify` setting. hax runs no hooks:
+`pigeon run hax` taps the pane's output for the state reports that hax
+writes to the terminal (OSC 7501). It was written to replace
 [tmux-agent-indicator](https://github.com/accessd/tmux-agent-indicator).
 
 Bash 3.2 or newer, with jq, curl and tmux. Linux and macOS. The repository is
@@ -47,6 +49,7 @@ lib/status.sh                    pigeon status
 lib/panes.sh                     pigeon panes: the rows status prints too, the list to pick from, the popup
 lib/hooks/claude.sh              pigeon hook claude: a Claude Code payload to a state
 lib/hooks/hangman.sh             pigeon hook hangman: a hangman request held while it waits on the operator
+lib/hooks/hax.sh                 pigeon run hax, which execs hax with a tap on its pane, and pigeon hook hax, the tap
 lib/install.sh                   pigeon install / uninstall, and the wiring checks status runs
 lib/config.sh                    the KEY=value config file, parsed and never sourced
 lib/afk.sh                       effective AFK (manual, detached, idle) and pigeon afk
@@ -60,6 +63,7 @@ integrations/opencode/           the OpenCode TUI plugin: tui.ts (what OpenCode 
 tests/*.bats                     the suites; tests/helpers.bash starts each test's tmux server
 tests/fixtures/claude/           hook payloads recorded from Claude Code 2.1.332, and a settings.json
 tests/fixtures/pi/settings.json  a Pi settings.json, for the install tests
+tests/fixtures/hax/fake-hax.sh   hax as the tests see it: type a state into it and it prints the report
 tests/mutate.py                  the mutation check behind make mutate
 Makefile                         test, lint, test-bash32, mutate, check
 docs/design/pigeon.md            the design, the premises measured, decisions made while building
@@ -104,6 +108,16 @@ docs/design/pigeon.md            the design, the premises measured, decisions ma
   - `display-message -c CLIENT` expands `#{pane_id}` for its target pane, not
     for CLIENT. `list-clients -F '#{pane_id}'` gives each client's pane.
   - tmux refuses a popup larger than its client ("width too large").
+  - A `pipe-pane` command runs with the server's startup environment: no
+    `TMUX`, no `TMUX_PANE`, and no global or session variable (V14). The hax
+    launcher passes the tap what it needs.
+  - A `pipe-pane` command goes through strftime, then format expansion, so a
+    `%` in it must be `%%` and a `#` must be `##` (V17). A pane id is `%N`:
+    on musl, tmux 3.5a ran nothing for a command holding `'%0'`.
+  - `pipe-pane -o` with a pipe open closes that pipe and opens none, tmux's
+    toggle, so it guards nothing: read `#{pane_pipe}` first.
+  - tmux keeps an OSC it doesn't know, such as hax's 7501, from its formats,
+    its hooks and the outer terminal (V12, 3.8). `pipe-pane -O` still sees it.
 - **The hot path is one tmux call.** `PostToolUse` repeats `running` after
   every tool call, so a repeated state costs one read and no write, and a
   transition costs one read and one write. Tests count the calls, and check
@@ -121,6 +135,14 @@ docs/design/pigeon.md            the design, the premises measured, decisions ma
   `s///` pattern, which blanks the value. A request counts only when its
   client descends from the pane's agent (`pigeon_pane_owns_pid`), and only
   while its client runs (`kill -0`).
+- **hax is followed through its output.** `pigeon run hax` opens a
+  `pipe-pane` tap, then execs hax: the window keeps hax's name, the job its
+  signals, and hax the launcher's pid, which the tap and `@pigeon-tap` already
+  have. A pipe that only hax holds (fd 7) tells a watcher when hax has
+  exited, and the watcher closes the tap if `@pigeon-tap` still names that
+  hax. The tap acts only on `ESC ] 7501 ;` records, never on words, and
+  passes `--pid` for every state but off, which can arrive after hax has
+  handed the terminal back.
 - **Harness configs are edited through `pigeon_rewrite_json`.** It saves a copy
   first, writes a temp file beside the target, checks that jq parses it, and
   replaces the file in one step. Uninstall removes exactly what install
@@ -168,6 +190,12 @@ docs/design/pigeon.md            the design, the premises measured, decisions ma
 - Deterministic: wait for a state (a file appearing, a line in a log, a FIFO
   opening), never for an interval. A deadline may bound a wait so a broken
   build fails rather than hangs; it never decides a verdict.
+- `tests/hook_hax.bats` feeds the tap bytes through a FIFO, and runs the
+  launcher from an interactive bash in a pane, with
+  `tests/fixtures/hax/fake-hax.sh` as hax (`PIGEON_HAX`): type a state into
+  it and it prints the report. A pane starts with the test server's
+  environment, which has no `PIGEON_DEBUG` (setup sets it after the server
+  starts), so the launch passes it.
 - A test is evidence only if it fails when the rule it pins is broken.
   `make mutate` breaks each rule listed in `tests/mutate.py` once and fails if
   its tests still pass. Add a mutation with each new rule.

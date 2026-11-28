@@ -1,7 +1,7 @@
 # Design: Pigeon
 
 **Status:** v1: tmux, Claude Code, AFK Mode and ntfy, Pi, OpenCode, hangman
-and the panes list. In use on Linux since 2026-11-25. macOS is untested: that
+and the panes list, and hax (2026-11-28). In use on Linux since 2026-11-25. macOS is untested: that
 needs the suites to pass on a Mac, with Homebrew's tmux and jq and the system
 bash 3.2, and the 50 ms budget (V7) to hold there.
 **Code:** `bin/pigeon`, `lib/`, `pigeon.tmux`, `integrations/`, `config.example`, `tests/`
@@ -43,13 +43,14 @@ disappears with the pane.
 | Option | Scope | Holds |
 |---|---|---|
 | `@pigeon-state` | pane | `running`, `needs-input` or `done`; unset means `off` |
-| `@pigeon-agent` | pane | `claude`, `pi`, `opencode` |
+| `@pigeon-agent` | pane | `claude`, `pi`, `opencode`, `hax` |
 | `@pigeon-wait` | pane | What a needs-input waits on (`Bash permission`), or the error a done stopped on (`rate_limit`) |
 | `@pigeon-seq` | pane | A counter bumped on every transition; a delayed push sends only if it is unchanged |
 | `@pigeon-attn` | window | 1 once a needs-input, needs-approval or done arrived while no client was viewing the window; unset on a visit |
 | `@pigeon-bg` | pane | Claude Code's ids for the Bash calls it moved to the background at their timeout, which the agent waits on (V8) |
 | `@pigeon-hold` | pane | The hangman requests that wait on the operator, one ` PID-CODE` entry per client |
 | `@pigeon-hold-seq` | pane | A counter bumped on each request held; a delayed needs-approval push sends only if it is unchanged |
+| `@pigeon-tap` | pane | The pid of the hax whose output the pane's pipe feeds to the tap (see *hax*). `pigeon reset` leaves it: it names a pipe that is still open |
 | `@pigeon-afk` | global | 1 while manual AFK is on |
 | `@pigeon-root` | global | The checkout whose `pigeon.tmux` tmux loaded; `pigeon status` compares it |
 
@@ -236,6 +237,93 @@ patch, a resource or a message. Its calls go through `node:child_process` with
 no shell, one at a time, and `--pid` is the TUI's pid. Quitting runs the
 plugin's cleanup, which clears the pane with a synchronous call before
 OpenCode exits.
+
+## hax
+
+[hax](https://github.com/OleksandrChekhovskyi/hax) runs no hooks and loads
+no plugins, by design. A hax after 0.7.0 reports its state to the terminal
+instead (V11): an OSC 7501 escape sequence, written to stdout among the bytes
+that draw its interface, which a terminal acts on and never draws.
+
+```
+ESC ] 7501 ; state=working:app=hax ESC \
+```
+
+tmux doesn't know OSC 7501 and keeps it to itself (V12): no format, hook or
+outer terminal sees it. But `pipe-pane -O` hands a command the pane's output
+raw, as hax draws it (V13). So `pigeon run hax` opens a pipe on the pane, then
+execs hax, and `pigeon hook hax`, the tap, reads hax's output from the pipe:
+
+| Report | State |
+|---|---|
+| `working` | running |
+| `blocked` | needs-input: `enter to continue`. hax sends it only for its `max_turns` pause |
+| `done` | done |
+| `error` | done, with the error `error`: the report carries no type |
+| `idle` | off at startup, and when the report before it was `working` (Esc, a pause, a cancelled compaction). After `done`, `blocked` or `error` it means you typed at the prompt, and the state stays |
+| `clear` | off: hax exits, or stops on Ctrl-Z. On `fg` it sends its state again |
+
+**The tap.** It splits its input on ESC, so a report is one record however
+tmux splits the output it hands on, and acts only on a record that starts
+`]7501;`. hax's spinner draws the word `working...` as text, so a word means
+nothing. The pairs are `key=value`, separated by `:`, in any order, and a BEL
+ends a report as well as ST. A state the tap doesn't know changes nothing, and
+is no report before an idle. Running, needs-input and done pass hax's pid, so
+they count only while hax owns the pane's terminal; off never does, because
+hax has handed the terminal back by the time the tap reads the clear of a
+Ctrl-Z or of its exit. When its input ends, the tap sets the pane off, unless
+a newer hax's tap has taken the pane (its `@pigeon-tap` names another pid).
+In bash 5.3 it took 1.1 s for 1 MB of hax's output; a turn that drew 10 KB
+cost about 10 ms, spread over the turn.
+
+**The launcher.** `pigeon run hax ARGS`, which an alias makes the hax you type:
+
+1. It reads the pane's `#{pane_pipe}` and `@pigeon-tap`. A pane takes one pipe
+   at a time, so a pane that already pipes its output to anything but a tap
+   keeps that pipe, hax runs there untracked, and the log says so. A tap left
+   by an earlier hax in the pane (stopped with Ctrl-Z, or one whose lifeline
+   outlived it) is replaced: the hax that runs now is the one to follow.
+2. It starts the lifeline: `exec 7> >(watcher)`. The watcher, in a process
+   substitution, reads the pipe until hax, its only writer, has exited (V15).
+   It shares hax's process group, so the terminal's job-control signals reach
+   it. bash already ignores SIGINT and SIGQUIT there, as in any asynchronous
+   command without job control. SIGTSTP the watcher ignores itself, and must:
+   without that, Ctrl-Z stopped it with hax, and once that stopped hax was
+   killed, the watcher's orphaned group got SIGHUP, and it died with the tap
+   still open (measured, 2026-11-28).
+3. It opens the tap, and sets `@pigeon-tap` to its own pid, in one tmux call.
+   tmux runs a pipe-pane command with the environment its server started with
+   (V14), so the command carries `TMUX`, `TMUX_PANE`, `PATH`, `HOME`, the
+   locale, the XDG directories and Pigeon's own variables from the pane, each
+   single-quoted for sh. tmux runs the command through strftime, then expands
+   it as a format (V17), so every `%` and every `#` is doubled.
+4. It execs hax. hax keeps the launcher's pid, which the tap already has, and
+   leads the job, so tmux names the window after it, and Ctrl-C and Ctrl-Z
+   work as they would without Pigeon. Its exit status is the command's.
+
+When hax exits, the watcher closes the pipe if `@pigeon-tap` still names this
+hax, and unsets it, in one `if-shell -F`, so the exit of a hax whose tap
+another replaced leaves the newer tap open. Outside tmux, or with no terminal
+on stdin and stdout (`hax -p` in a script), the launcher only execs hax.
+
+`PIGEON_HAX` names the hax binary when it isn't the `hax` on PATH. A `hax` on
+PATH that is itself a wrapper running `pigeon run hax` would exec forever, so
+each launcher exports `PIGEON_RUN_DEPTH`, one more than it got, and refuses to
+run past 8. Only an interactive shell expands the alias, so the `hax -p`
+subagents that hax starts from its bash tool start hax itself.
+
+**What it doesn't see.** hax has no permission prompts and no question tool,
+so needs-input comes only from `max_turns`, which is unlimited by default.
+Approvals come from hangman: its client runs in hax's bash tool, which keeps
+`TMUX_PANE` and starts each command with `setsid` under hax (V16). And hax
+writes the model's text to the terminal as it is (hax 059d3ab), escape
+sequences included, so a model can forge a report; the next real one replaces
+it.
+
+`pigeon install hax` edits nothing: it prints the alias. `pigeon status`
+can't see an alias, so it checks that the hax on PATH carries the report
+(`grep -a` for `]7501;state=` in the binary), and names each pane whose
+`pane_current_command` is `hax` with no `@pigeon-tap`, which fails the check.
 
 ## hangman
 
@@ -440,6 +528,11 @@ and is left empty. Install then uninstall is equal to the original under
 whose array was empty before install is removed. `pigeon status` checks that
 every event has Pigeon's hook and that each runs this checkout.
 
+`pigeon install hax` writes nothing: hax has no config Pigeon could add to,
+and its wiring is an alias in your shell's rc file, which install prints and
+uninstall tells you to remove. `install all` includes it, for the line it
+prints. See *hax* for what `pigeon status` checks instead.
+
 ## Tab coloring
 
 `pigeon.tmux` sets three format options, which your own formats reference with
@@ -580,6 +673,42 @@ Each is measured before anything is built on it.
 | V8 | A `Stop` can tell a turn that waits on a Bash call moved to the background from one that is over | The background fix | **Only with a record** (Claude Code 2.1.332, 2026-11-26). The `Stop` lists running tasks alike for both; only the move's `PostToolUse` says it timed out. See below |
 | V9 | A hangman client the agent's Bash tool runs has the agent's `TMUX_PANE`, and descends from the process that owns the pane's terminal | hangman | **Holds** (Claude Code 2.1.332, 2026-11-26): the client had no terminal, under the tool's `bash`, which had none, under `claude`, which owned the pane's tty as its foreground group. See below |
 | V10 | A command run in a popup can tell which client shows the popup | The panes list | **Doesn't hold** (tmux 3.8 and 3.5a, 2026-11-26). A popup's environment has `TMUX` but no `TMUX_PANE`. With two clients attached, `display-message -p '#{client_name}'` run in a popup on one client named the other, which had the latest input, and a bare `switch-client` moved that other client. So the key passes `#{client_name}` (see *The panes list*) |
+| V11 | hax tells the terminal its state, in a form a reader of its output can find | hax | **Holds for hax after 0.7.0** (master 059d3ab, 2026-11-27): one OSC 7501 report per change, from fc7a1b9 (2026-11-24) on. hax 0.7.0 sends none. See below |
+| V12 | tmux shows an OSC 7501 report to a format, a hook or the outer terminal | hax | **Doesn't hold** (tmux 3.8, 2026-11-28). Its man page has no OSC 7501, and a tmux client drew everything but the report on its own terminal; the same report wrapped for passthrough, the control, reached it. See below |
+| V13 | `pipe-pane -O` hands a command the pane's raw output as it is drawn | hax | **Holds** (tmux 3.8, 2026-11-27): every report, in order. When the done report was seen, the bytes of the bare prompt that followed it, with no newline, had arrived too |
+| V14 | A pipe-pane command runs with the pane's environment | hax | **Doesn't hold** (tmux 3.8 and 3.5a, 2026-11-28). It ran with the server's startup environment: no `TMUX`, no `TMUX_PANE`, and neither a variable set with `set-environment -g` nor one set for the session. Its process had no terminal, in a group of its own. So the launcher passes the variables |
+| V15 | A pipe whose write end only an exec'd agent holds tells a watcher when the agent exits | hax | **Holds** (bash 5.3.20 and 3.2.57, 2026-11-28). The agent kept the launcher's pid; the watcher, in `exec agent 7> >(watcher)`, saw no EOF while the agent ran, even after a child of the agent exited, and saw it once the agent did |
+| V16 | A hangman client that hax's bash tool runs has hax's `TMUX_PANE`, and descends from the process that owns the pane's terminal | hangman | **Holds** (hax 059d3ab, 2026-11-27): the tool's `bash` had no terminal and a group of its own (hax calls `setsid`), under `hax`, which owned the pane's tty as its foreground group. `pigeon hook hangman wait`, run from the tool with the shell's pid as `HANGMAN_PID`, held the pane |
+| V17 | A pipe-pane command reaches the shell as it was written | hax | **Doesn't hold** (tmux 3.8 and 3.5a, 2026-11-28). tmux runs it through strftime, then expands it as a format: a value written `%H` arrived as the hour on both, and `%%H` as `%H`. With `'%0'` in the command, a pane's id, tmux 3.5a on musl ran nothing at all; glibc passed it through. So the tap command doubles each `%` as well as each `#` |
+
+**V11 and V13, measured** on a private tmux server: hax master, built from
+source, with its mock provider, and `pipe-pane -O` writing the pane's output
+to a file. A turn of about 1 KB of Markdown and a turn with a bash call:
+
+| Report | Offset | When |
+|---|---|---|
+| `idle` | 123 | startup |
+| `working` | 585 | the prompt sent |
+| `done` | 10468 | 9,853 bytes later: the answer, drawn |
+| `idle` | 10583 | the first key typed after it |
+| `working`, `done` | 11076, 12191 | the second turn |
+| `idle`, `clear` | 12306, 12363 | Ctrl-D: a key, then the exit |
+
+hax ends each report with ST (`ESC \`), and its interface around it is
+escape sequences too: `ESC[2m ⠋ working... ESC[0m` draws the spinner, and the
+prompt follows the done report as `ESC[38;5;173m ESC[1m ❯`. The same capture
+showed what V16 rests on, and that a model can forge a report: a mock answer
+with `ESC]7501;state=blocked:app=hax BEL` in its text reached the pane's
+output byte for byte, while the screen showed only the text around it. Tool
+output goes through hax's sanitizer (`ctrl_strip`); the model's text doesn't.
+
+**V12, measured.** An inner tmux server's pane printed a plain report and a
+marker, then the report wrapped for passthrough (`ESC Ptmux; ... ESC \`, with
+`allow-passthrough on`) and a second marker. An outer server's pane ran a
+client attached to the inner server, and `pipe-pane -O` on both panes
+recorded the bytes. The inner pane's output had both reports. What the client
+drew on the outer pane had both markers and the wrapped report, and not the
+plain one.
 
 **V9, measured** end to end, in a private tmux server: a Haiku session ran
 `hangman run`, from a hangman build with the `notify` setting, against a fake
@@ -657,6 +786,33 @@ an agent in another terminal.
 
 ## Decisions made while building
 
+- **`pigeon run hax` execs hax rather than waiting for it.** A launcher that
+  ran hax as a child would lead the job, so tmux would name the window after
+  it (`bash`, the group leader's name, not `hax`), and Ctrl-Z would stop it
+  with hax. Exec leaves no process of Pigeon's in the job but the lifeline's
+  watcher, which ignores the job's signals.
+- **The lifeline can outlive hax.** hax opens its own files close-on-exec but
+  closes no fd it inherits (no `closefrom` in its source), so its bash tool's
+  commands hold fd 7 too. hax stops their process trees when it exits; a
+  daemon one of them started with `setsid` would keep the lifeline open. The
+  pane's state is still right, from hax's `clear`; the tap stays until the
+  next `pigeon run hax` in the pane replaces it.
+- **`pipe-pane -o` guards nothing here.** With a pipe already open it closes
+  that pipe and opens none, tmux's toggle (3.8 and 3.5a). So the launcher
+  reads `#{pane_pipe}` and `@pigeon-tap` before it opens the tap.
+- **The first tap command passed on Arch and ran nothing on Alpine.** It
+  doubled `#` but not `%`, and every launcher test failed under tmux 3.5a
+  with musl, where strftime gives up on the `%0'` of `TMUX_PANE='%0'` (V17).
+  glibc had passed it through. The environment test now puts a `%H` in a
+  value, which glibc expands too, so the rule is red on both.
+- **The watcher's trap was first written for Ctrl-C.** A mutation that
+  removed it stayed green: bash already ignores SIGINT in a process
+  substitution. The test that stops hax with Ctrl-Z and then kills it is the
+  one that goes red, because SIGTSTP is the signal the trap must ignore.
+- **The first cut of the tap died at its first report.** It called
+  `pigeon_transition hax off` with no text, and `set -u` stops on the unset
+  `$3`. The end-to-end run with hax found it before any test did; the tap
+  now passes an empty text, and each of its paths to off has a test.
 - **The Arch package is `bats`**, not `bash-bats` (`pacman -Ss bats`,
   2026-11-25: `extra/bats 1.14.0-1`). Homebrew's is `bats-core`.
 - **The spec stays out of the repo**, as hangman's does. This document is the

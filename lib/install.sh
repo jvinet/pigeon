@@ -5,7 +5,7 @@
 # after jq has parsed the new version. Uninstall removes exactly what install
 # added.
 
-PIGEON_HARNESSES="claude pi opencode"
+PIGEON_HARNESSES="claude pi opencode hax"
 : "${PIGEON_STATE_DIR:=${XDG_STATE_HOME:-$HOME/.local/state}/pigeon}"
 
 # A Claude Code hook entry is Pigeon's when its command runs bin/pigeon hook
@@ -35,9 +35,9 @@ pigeon_install_cmd() {
 	local action=$1 which=${2-} h rc=0
 	case $which in
 	all) which=$PIGEON_HARNESSES ;;
-	claude | pi | opencode) ;;
+	claude | pi | opencode | hax) ;;
 	*)
-		printf 'usage: pigeon %s <claude|pi|opencode|all>\n' "$action" >&2
+		printf 'usage: pigeon %s <claude|pi|opencode|hax|all>\n' "$action" >&2
 		return 2
 		;;
 	esac
@@ -338,4 +338,49 @@ pigeon_opencode_wiring() {
 		return 1
 	fi
 	printf 'opencode installed as %s, from this checkout\n' "$link"
+}
+
+# hax runs no hooks and has no config to edit. Pigeon follows a hax that
+# `pigeon run hax` starts (lib/hooks/hax.sh), and an alias makes that the hax
+# you type. Only an interactive shell expands it, so the hax subagents that
+# hax runs through its bash tool start hax itself.
+PIGEON_HAX_ALIAS="alias hax='pigeon run hax'"
+
+pigeon_install_hax() {
+	printf "hax: nothing to edit; Pigeon follows a hax that pigeon run hax starts. Add to your shell's rc file:\n"
+	printf '     %s\n' "$PIGEON_HAX_ALIAS"
+}
+
+pigeon_uninstall_hax() {
+	printf "hax: nothing to remove; take %s out of your shell's rc file\n" "$PIGEON_HAX_ALIAS"
+}
+
+# pigeon_hax_wiring: one line for `pigeon status` on hax. Its wiring is an
+# alias that no other process can see, so this checks what it can: that the
+# hax on PATH reports its state (OSC 7501, hax after 0.7.0), and that no pane
+# runs hax without a tap. Returns 1 when one does.
+pigeon_hax_wiring() {
+	local hax line untracked=""
+	hax=${PIGEON_HAX:-$(type -P hax 2>/dev/null)}
+	if [ -z "$hax" ] || [ ! -x "$hax" ]; then
+		printf 'hax      not installed%s\n' "${PIGEON_HAX:+ (PIGEON_HAX names $PIGEON_HAX, which is not a program)}"
+		return 0
+	fi
+	if ! grep -a -q -F ']7501;state=' "$hax" 2>/dev/null; then
+		printf 'hax      %s reports no state to the terminal (OSC 7501, hax after 0.7.0), so Pigeon sees only its hangman requests\n' "$hax"
+		return 0
+	fi
+	# A pane whose foreground program is hax, with no tap.
+	while IFS= read -r line; do
+		case $line in
+		*"|hax|") untracked="$untracked ${line%%|*}" ;;
+		esac
+	done <<EOF
+$(tmux list-panes -a -F '#{pane_id}|#{pane_current_command}|#{@pigeon-tap}' 2>/dev/null)
+EOF
+	if [ -n "$untracked" ]; then
+		printf 'hax      runs untracked in%s: start hax with pigeon run hax, as %s does\n' "$untracked" "$PIGEON_HAX_ALIAS"
+		return 1
+	fi
+	printf 'hax      %s reports its state; Pigeon follows each hax that pigeon run hax starts\n' "$hax"
 }

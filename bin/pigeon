@@ -39,9 +39,11 @@ pigeon_usage() {
 		'  hook claude       read a Claude Code hook payload on stdin (Claude Code runs this)' \
 		'  hook hangman <wait|end>' \
 		"                    a hangman request starts or stops waiting on the operator (hangman's notify runs this)" \
-		'  install <claude|pi|opencode|all>' \
+		"  hook hax PID      read hax's output on stdin, as the tap on its pane (pigeon run hax starts it)" \
+		'  run hax [ARGS]    start hax with ARGS, and follow its state: alias hax to it' \
+		'  install <claude|pi|opencode|hax|all>' \
 		"                    wire Pigeon into a harness's config, saving a copy first" \
-		'  uninstall <claude|pi|opencode|all>' \
+		'  uninstall <claude|pi|opencode|hax|all>' \
 		'                    remove exactly what install added' \
 		'  afk [on|off|toggle|status]' \
 		'                    manual AFK, as <prefix> BSpace toggles it; status shows effective AFK' \
@@ -93,7 +95,28 @@ hook)
 		. "$PIGEON_ROOT/lib/hooks/hangman.sh"
 		pigeon_hook_hangman "$@"
 		;;
-	*) pigeon_complain "pigeon hook: unknown harness: ${1-}; usage: pigeon hook claude, or pigeon hook hangman <wait|end>" ;;
+	hax)
+		shift
+		# shellcheck source=../lib/hooks/hax.sh
+		. "$PIGEON_ROOT/lib/hooks/hax.sh"
+		pigeon_hook_hax "$@"
+		;;
+	*) pigeon_complain "pigeon hook: unknown harness: ${1-}; usage: pigeon hook claude, pigeon hook hangman <wait|end>, or pigeon hook hax PID" ;;
+	esac
+	;;
+run)
+	# A person runs this, and it ends in hax: no event mode.
+	case ${1-} in
+	hax)
+		shift
+		# shellcheck source=../lib/hooks/hax.sh
+		. "$PIGEON_ROOT/lib/hooks/hax.sh"
+		pigeon_run_hax "$@"
+		;;
+	*)
+		printf 'usage: pigeon run hax [ARGS]\n' >&2
+		exit 2
+		;;
 	esac
 	;;
 install | uninstall)

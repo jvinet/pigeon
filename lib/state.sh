@@ -17,6 +17,8 @@
 #   @pigeon-hold   (pane)    the hangman requests that wait on the operator, as
 #                            " PID-CODE" entries (lib/hooks/hangman.sh)
 #   @pigeon-hold-seq (pane)  bumped on each request held; a delayed push checks it
+#   @pigeon-tap    (pane)    the pid of the hax whose output the pane's pipe
+#                            feeds to Pigeon's tap (lib/hooks/hax.sh)
 
 PIGEON_STATE_USAGE='usage: pigeon state <agent> <running|needs-input|done|off> [--wait TEXT] [--error TYPE] [--pid PID]'
 
@@ -259,6 +261,8 @@ pigeon_live_holds() {
 # pigeon_reset: `pigeon reset`. Clears every pane's state and every window's
 # attention on this tmux server, and turns manual AFK off. The formats, look
 # options, key and hooks stay: they are configuration, owned by pigeon.tmux.
+# So does @pigeon-tap, which names a pipe that is still open: a hax's watcher
+# closes the pane's pipe only while it names that hax.
 pigeon_reset() {
 	local panes windows p w np=0 nw=0
 	local -a cmd

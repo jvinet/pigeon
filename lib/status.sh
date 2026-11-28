@@ -10,6 +10,7 @@ pigeon_status() {
 	pigeon_claude_wiring || ok=1
 	pigeon_pi_wiring || ok=1
 	pigeon_opencode_wiring || ok=1
+	pigeon_hax_wiring || ok=1
 	pigeon_hangman_wiring "$root" || ok=1
 	if ! command -v jq >/dev/null 2>&1; then
 		printf 'jq       not installed: Claude Code hooks and pushes need it\n'
