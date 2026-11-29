@@ -10,7 +10,8 @@ through [ntfy](https://ntfy.sh). `<prefix> P` opens a [list of your
 agents](#the-panes-list) and their states, and Enter takes you to the one you
 pick.
 
-It supports Claude Code, Pi and OpenCode, and
+It supports Claude Code, Pi, OpenCode and
+[hax](https://github.com/OleksandrChekhovskyi/hax), and
 [hangman](https://github.com/jvinet/hangman).
 
 ## Install
@@ -44,7 +45,8 @@ clone for you.
    ln -s ~/.tmux/plugins/pigeon/bin/pigeon ~/.local/bin/pigeon
    ```
 3. **Harnesses.** `pigeon install all` wires Claude Code, Pi and OpenCode to
-   the same clone. Each harness's section below says what it changes.
+   the same clone, and prints the alias that starts hax through Pigeon. Each
+   harness's section below says what it changes.
 4. **hangman.** If your agents send commands through hangman, add its notify
    line to hangman's `client.toml`; see [hangman](#hangman).
 5. **Check.** `pigeon status` says whether tmux, each harness and hangman run
@@ -265,6 +267,53 @@ OpenCode. `XDG_CONFIG_HOME` moves the config directory.
 - It needs no npm package: OpenCode provides `@opencode/plugin/tui` to TUI
   plugins.
 
+## hax
+
+hax runs no hooks. A hax after 0.7.0 tells the terminal its state instead, as
+an escape sequence in its own output, which tmux keeps from everything else.
+So Pigeon reads it from the pane: `pigeon run hax` opens a tap on the pane's
+output (`pipe-pane`), then runs hax in its own place. Make it the hax you
+type with an alias in your shell's rc file:
+
+```sh
+alias hax='pigeon run hax'
+```
+
+`pigeon install hax` prints that line; there is no config to edit.
+`PIGEON_HAX` names the hax binary, when it isn't the `hax` on PATH.
+
+| hax reports | State |
+|---|---|
+| `working` | running |
+| `blocked` | needs-input: `enter to continue`, its `max_turns` pause |
+| `done` | done |
+| `error` | done, with the error `error` |
+| `idle` | off at startup, and after Esc or a pause. After a result it means you typed at the prompt, and the state stays |
+| `clear` | off: hax exited, or stopped on Ctrl-Z (on `fg` it reports again) |
+
+- **hax keeps its window name, its keys and its exit status.** The launcher
+  replaces itself with hax, so tmux still names the window `hax`, and Ctrl-C
+  and Ctrl-Z work as they would without Pigeon.
+- **The tap closes when hax exits**, even when hax is killed and reports
+  nothing: hax holds a pipe that a watcher reads, and the watcher closes the
+  tap once hax is gone.
+- **A pane takes one pipe.** A pane that already pipes its output elsewhere
+  (your own `pipe-pane`, or tmux-logging) keeps that pipe, and hax runs
+  untracked there; the log says so. A `pipe-pane` you run later replaces the
+  tap, and the pane goes off.
+- **The tap reads everything hax draws**: about 10 ms of bash for a turn that
+  draws 10 KB.
+- **No permission prompts.** hax has none, and no question tool, so
+  needs-input comes only from `max_turns`. Commands you approve come through
+  [hangman](#hangman), whose client runs in hax's bash tool as it does in the
+  other harnesses'.
+- **The reports carry no detail**: no error type, no reason for a pause.
+- **A model can forge a report.** hax writes the model's text to the terminal
+  as it is, escape sequences included, so an answer can carry a report; the
+  next real one replaces it.
+- `pigeon status` can't see an alias. It checks that the hax on PATH sends
+  the reports, and names each pane that runs hax without a tap.
+
 ## hangman
 
 [hangman](https://github.com/jvinet/hangman) runs an agent's commands for
@@ -362,8 +411,10 @@ Subscribe to the topic in the ntfy app, then check the setup with
 pigeon state <agent> <running|needs-input|done|off> [--wait TEXT] [--error TYPE] [--pid PID]
 pigeon hook claude                         # Claude Code runs this with a payload on stdin
 pigeon hook hangman <wait|end>             # hangman's client runs this; see hangman
-pigeon install <claude|pi|opencode|all>
-pigeon uninstall <claude|pi|opencode|all>
+pigeon hook hax PID                        # the tap on hax's pane; pigeon run hax starts it
+pigeon run hax [ARGS]                      # hax, with a tap on its pane; alias hax to it
+pigeon install <claude|pi|opencode|hax|all>
+pigeon uninstall <claude|pi|opencode|hax|all>
 pigeon afk [on|off|toggle|status]          # manual AFK; status also shows effective AFK and why
 pigeon notify-test   # one push through the configured server, at once
 pigeon panes [--client CLIENT | --popup CLIENT]  # the panes list; piped, the rows
@@ -373,7 +424,7 @@ pigeon version       # the release, and the commit this checkout is at
 ```
 
 `pigeon version` prints the release and, when Pigeon runs from a git clone,
-the clone's commit: `pigeon 1.0.0 (db7dede)`. The commit ends in `-dirty` when
+the clone's commit: `pigeon 1.1.0 (db7dede)`. The commit ends in `-dirty` when
 a tracked file has changed since.
 
 `pigeon panes --popup CLIENT` opens the list in a popup on CLIENT, a name from
@@ -392,7 +443,7 @@ plugins pass it.
 
 ## What is and isn't tested
 
-- `make test`: 223 tests, each on its own tmux server. They cover each
+- `make test`: 252 tests, each on its own tmux server. They cover each
   transition, needs-input over done and done over running, attention only when
   no client views the window, clearing on a visit, a switch to another session
   and an attach, the running marker, a killed pane, loading `pigeon.tmux` again,
@@ -433,6 +484,19 @@ plugins pass it.
   done; the tab magenta between needs-input and done, drawn in a real client;
   the push, one for requests sent together, none for a request decided within
   the delay; status and its check of hangman's notify line.
+- hax: the tap, fed bytes through a FIFO: each report's state, the spinner's
+  words, another OSC and a report with no state changing nothing, pairs in any
+  order and a BEL ending a report, a state hax doesn't send passed over, a
+  hax that doesn't own the pane's terminal changing nothing but off, the end
+  of its input, and the pushes. The
+  launcher, run from an interactive shell in a pane with a fake hax: hax in
+  the launcher's own process, with its arguments and exit status; the
+  reports through the pane's pipe; the tap closing when hax exits and when it
+  is killed; Ctrl-C to hax's process group; a pane's own pipe left alone; an
+  earlier hax's tap replaced, and that hax's exit leaving the new tap open;
+  the pane's environment with a `#`, a `%` and a quote in a value; no tap
+  without a terminal; the limit on a launcher that runs itself. Status and
+  install.
 - They pass on tmux 3.8 with bash 5.3 (Arch), and on tmux 3.5a with bash 3.2.57
   (`make test-bash32`, Alpine).
 - Pushes, with a stub curl: each state's title, message, priority and tags;
@@ -443,7 +507,7 @@ plugins pass it.
   stdout reaching EOF while the delivery waits. The config parser: comments,
   quotes, CRLF, unknown keys and bad values, and that the file never runs.
   AFK: each rule, with a stub `date` for the idle one.
-- `make mutate` breaks each of 176 rules once, and each turns its tests red.
+- `make mutate` breaks each of 208 rules once, and each turns its tests red.
 - hangman, end to end (2026-11-26): a real Claude Code 2.1.332 session (Haiku)
   in a private tmux server ran `hangman run`, from a hangman build with the
   `notify` setting, against a fake broker, with a 5 s Bash timeout and pushes
@@ -453,6 +517,15 @@ plugins pass it.
   agent ended its turn: no done, no push, still magenta. Approving released
   the hold within 120 ms, Claude Code woke the agent, and the pane went done,
   with one done push.
+- hax, end to end (2026-11-28): hax master (059d3ab), built from source, with
+  its mock provider, started with `pigeon run hax` from an interactive bash in
+  a private tmux server. The tap named hax's own pid, which led the terminal's
+  foreground group, and the window still read `hax`. A turn went running,
+  then done, and typing at the prompt kept done. Ctrl-Z cleared the pane while
+  the pipe stayed open; after `fg`, a second turn went running, then done.
+  Ctrl-D cleared the pane and closed the tap, and no process of Pigeon's was
+  left. `pigeon hook hangman wait`, run from hax's bash tool as hangman's
+  client runs it, held the pane (2026-11-27).
 - A real Claude Code 2.1.332 session (Haiku), in tmux 3.8, with a client
   viewing another window: the tab turned yellow on `AskUserQuestion`, cleared
   on a visit, and turned red on `Stop`. A `claude -p` the agent ran, with
@@ -514,6 +587,7 @@ plugins pass it.
 - Not yet: macOS. The code keeps to bash 3.2 and to flags that BSD and GNU
   tools share, but no test has run on a Mac. Nor OpenCode's shared
   background service loading the plugin (every check used `--standalone`).
+  Nor a released hax: 0.7.0 sends no reports, and every check used master.
 
 ## Development
 
