@@ -1,21 +1,20 @@
 # Design: Pigeon
 
-**Status:** v1: tmux, Claude Code, AFK Mode and ntfy, Pi, OpenCode, hangman
-and the panes list, and hax (2026-11-28). In use on Linux since 2026-11-25. macOS is untested: that
-needs the suites to pass on a Mac, with Homebrew's tmux and jq and the system
-bash 3.2, and the 50 ms budget (V7) to hold there.
-**Code:** `bin/pigeon`, `lib/`, `pigeon.tmux`, `integrations/`, `config.example`, `tests/`
+**Status:** v1: tmux, Claude Code, AFK Mode and ntfy, Pi, OpenCode, hangman and
+the panes list, and hax (2026-11-28). In use on Linux since 2026-11-25. macOS is
+untested: that needs the suites to pass on a Mac, with Homebrew's tmux and jq
+and the system bash 3.2, and the 50 ms budget (V7) to hold there. **Code:**
+`bin/pigeon`, `lib/`, `pigeon.tmux`, `integrations/`, `config.example`, `tests/`
 
 ## Purpose
 
 An AI agent running in a tmux pane moves between three states: running,
 needs-input and done. Pigeon shows each change where you will see it. The
 window's tab turns yellow for needs-input and red for done until you visit the
-window, and shows a small marker while the agent runs. A command the agent
-sent through hangman, which waits for your approval on another machine, turns
-it magenta (needs-approval). While you are away from the keyboard (AFK Mode),
-Pigeon also pushes a notification to your phone through
-[ntfy](https://ntfy.sh).
+window, and shows a small marker while the agent runs. A command the agent sent
+through hangman, which waits for your approval on another machine, turns it
+magenta (needs-approval). While you are away from the keyboard (AFK Mode),
+Pigeon also pushes a notification to your phone through [ntfy](https://ntfy.sh).
 
 An agent signals a change, and Pigeon decides which methods to use. Tab coloring
 is always on. Every other method is a module with a condition (`always`, `afk`
@@ -23,16 +22,16 @@ or `off`), so a new method needs no change to the core.
 
 ## States
 
-| State | Meaning | Tab |
-|---|---|---|
-| `running` | The agent is working | Running marker |
-| `needs-input` | It waits on a decision: a permission, a question, a plan approval or a dialog | Yellow until the window is viewed |
-| `done` | It finished, or stopped on an error, and awaits the next prompt | Red until the window is viewed |
-| `off` | Nothing to show: a session started or ended, or a run was interrupted | Unchanged |
-| `needs-approval` | A command it sent through hangman waits for the operator's decision | Magenta until the window is viewed |
+| State            | Meaning                                                                       | Tab                                |
+| ---------------- | ----------------------------------------------------------------------------- | ---------------------------------- |
+| `running`        | The agent is working                                                          | Running marker                     |
+| `needs-input`    | It waits on a decision: a permission, a question, a plan approval or a dialog | Yellow until the window is viewed  |
+| `done`           | It finished, or stopped on an error, and awaits the next prompt               | Red until the window is viewed     |
+| `off`            | Nothing to show: a session started or ended, or a run was interrupted         | Unchanged                          |
+| `needs-approval` | A command it sent through hangman waits for the operator's decision           | Magenta until the window is viewed |
 
 needs-approval is not a value of `@pigeon-state`. It is the pane's hold,
-`@pigeon-hold`, which hangman's client sets and clears (see *hangman*), so the
+`@pigeon-hold`, which hangman's client sets and clears (see _hangman_), so the
 agent's own state stays underneath it.
 
 ## Where state lives
@@ -40,35 +39,34 @@ agent's own state stays underneath it.
 All state lives in tmux user options. That needs no files, and a pane's state
 disappears with the pane.
 
-| Option | Scope | Holds |
-|---|---|---|
-| `@pigeon-state` | pane | `running`, `needs-input` or `done`; unset means `off` |
-| `@pigeon-agent` | pane | `claude`, `pi`, `opencode`, `hax` |
-| `@pigeon-wait` | pane | What a needs-input waits on (`Bash permission`), or the error a done stopped on (`rate_limit`) |
-| `@pigeon-seq` | pane | A counter bumped on every transition; a delayed push sends only if it is unchanged |
-| `@pigeon-attn` | window | 1 once a needs-input, needs-approval or done arrived while no client was viewing the window; unset on a visit |
-| `@pigeon-bg` | pane | Claude Code's ids for the Bash calls it moved to the background at their timeout, which the agent waits on (V8) |
-| `@pigeon-hold` | pane | The hangman requests that wait on the operator, one ` PID-CODE` entry per client |
-| `@pigeon-hold-seq` | pane | A counter bumped on each request held; a delayed needs-approval push sends only if it is unchanged |
-| `@pigeon-tap` | pane | The pid of the hax whose output the pane's pipe feeds to the tap (see *hax*). `pigeon reset` leaves it: it names a pipe that is still open |
-| `@pigeon-afk` | global | 1 while manual AFK is on |
-| `@pigeon-root` | global | The checkout whose `pigeon.tmux` tmux loaded; `pigeon status` compares it |
+| Option             | Scope  | Holds                                                                                                                                      |
+| ------------------ | ------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `@pigeon-state`    | pane   | `running`, `needs-input` or `done`; unset means `off`                                                                                      |
+| `@pigeon-agent`    | pane   | `claude`, `pi`, `opencode`, `hax`                                                                                                          |
+| `@pigeon-wait`     | pane   | What a needs-input waits on (`Bash permission`), or the error a done stopped on (`rate_limit`)                                             |
+| `@pigeon-seq`      | pane   | A counter bumped on every transition; a delayed push sends only if it is unchanged                                                         |
+| `@pigeon-attn`     | window | 1 once a needs-input, needs-approval or done arrived while no client was viewing the window; unset on a visit                              |
+| `@pigeon-bg`       | pane   | Claude Code's ids for the Bash calls it moved to the background at their timeout, which the agent waits on (V8)                            |
+| `@pigeon-hold`     | pane   | The hangman requests that wait on the operator, one ` PID-CODE` entry per client                                                           |
+| `@pigeon-hold-seq` | pane   | A counter bumped on each request held; a delayed needs-approval push sends only if it is unchanged                                         |
+| `@pigeon-tap`      | pane   | The pid of the hax whose output the pane's pipe feeds to the tap (see _hax_). `pigeon reset` leaves it: it names a pipe that is still open |
+| `@pigeon-afk`      | global | 1 while manual AFK is on                                                                                                                   |
+| `@pigeon-root`     | global | The checkout whose `pigeon.tmux` tmux loaded; `pigeon status` compares it                                                                  |
 
 ## `pigeon state`
 
-`pigeon state <agent> <state> [--wait TEXT] [--error TYPE]` moves the pane
-that `TMUX_PANE` names. It is what every harness integration runs, so it is in
-event mode: nothing on stdout, errors in the log, exit status 0 whatever
-happens. A usage error is logged too, and shown only when stderr is a
-terminal.
+`pigeon state <agent> <state> [--wait TEXT] [--error TYPE]` moves the pane that
+`TMUX_PANE` names. It is what every harness integration runs, so it is in event
+mode: nothing on stdout, errors in the log, exit status 0 whatever happens. A
+usage error is logged too, and shown only when stderr is a terminal.
 
 1. With `TMUX` or `TMUX_PANE` unset, it exits at once.
 2. One `display-message` reads the pane's id, window and current state, agent
-   and wait. A pane that doesn't exist exits here: the reply must name the
-   pane, because `display-message` succeeds for a missing one.
+   and wait. A pane that doesn't exist exits here: the reply must name the pane,
+   because `display-message` succeeds for a missing one.
 3. The same state, agent and wait as the pane already has is not a transition
-   and writes nothing. `PostToolUse` repeats `running` after every tool call,
-   so this is the hot path: one tmux call, which a test counts.
+   and writes nothing. `PostToolUse` repeats `running` after every tool call, so
+   this is the hot path: one tmux call, which a test counts.
 4. Otherwise one tmux command list writes the pane's options, bumps
    `@pigeon-seq` with `#{e|+:...}` inside tmux (so two events can't both read
    the old value), and, for needs-input and done, sets the window's
@@ -78,9 +76,8 @@ terminal.
 Setting an option redraws every client's status line at once (V4), so no
 `refresh-client` follows.
 
-The wait is free text: `pigeon_clean_text` turns control characters into
-spaces and keeps 100 characters, and `pigeon_tmux_value` escapes a trailing
-`;`.
+The wait is free text: `pigeon_clean_text` turns control characters into spaces
+and keeps 100 characters, and `pigeon_tmux_value` escapes a trailing `;`.
 
 `pigeon_transition` takes three more inputs, which the harness hooks use:
 
@@ -95,24 +92,24 @@ spaces and keeps 100 characters, and `pigeon_tmux_value` escapes a trailing
 
 ## Claude Code
 
-`pigeon hook claude` reads the payload with one jq call, straight from stdin
-(no here-string, which bash 3.2 writes to a temporary file). The jq program
-reads the event, the tool name, the notification type, the error type, the
-first question's header and background task ids, and nothing else: not the
-prompt, not `last_assistant_message`.
+`pigeon hook claude` reads the payload with one jq call, straight from stdin (no
+here-string, which bash 3.2 writes to a temporary file). The jq program reads
+the event, the tool name, the notification type, the error type, the first
+question's header and background task ids, and nothing else: not the prompt, not
+`last_assistant_message`.
 
-| Hook event | Matcher | State |
-|---|---|---|
-| `SessionStart`, `SessionEnd` | | off |
-| `UserPromptSubmit` | | running |
-| `PreToolUse` | `AskUserQuestion\|ExitPlanMode` | needs-input: `question: <header>`, `plan approval` |
-| `PermissionRequest` | | needs-input: `<tool> permission`, or the dialog's wait for those two tools |
-| `Notification` | `permission_prompt` | needs-input, keeping a wait already set; otherwise `permission` |
-| `Notification` | `elicitation_dialog\|elicitation_url_dialog` | needs-input: `MCP input` |
-| `Notification` | `idle_prompt` | off, from running or needs-input only |
-| `PostToolUse`, `PostToolUseFailure` | | running; a Bash call moved to the background is recorded in `@pigeon-bg` |
-| `Stop` | | done, unless a task it lists as running is recorded in `@pigeon-bg` |
-| `StopFailure` | | done, the wait being the payload's `error` (`rate_limit`, …) |
+| Hook event                          | Matcher                                      | State                                                                      |
+| ----------------------------------- | -------------------------------------------- | -------------------------------------------------------------------------- |
+| `SessionStart`, `SessionEnd`        |                                              | off                                                                        |
+| `UserPromptSubmit`                  |                                              | running                                                                    |
+| `PreToolUse`                        | `AskUserQuestion\|ExitPlanMode`              | needs-input: `question: <header>`, `plan approval`                         |
+| `PermissionRequest`                 |                                              | needs-input: `<tool> permission`, or the dialog's wait for those two tools |
+| `Notification`                      | `permission_prompt`                          | needs-input, keeping a wait already set; otherwise `permission`            |
+| `Notification`                      | `elicitation_dialog\|elicitation_url_dialog` | needs-input: `MCP input`                                                   |
+| `Notification`                      | `idle_prompt`                                | off, from running or needs-input only                                      |
+| `PostToolUse`, `PostToolUseFailure` |                                              | running; a Bash call moved to the background is recorded in `@pigeon-bg`   |
+| `Stop`                              |                                              | done, unless a task it lists as running is recorded in `@pigeon-bg`        |
+| `StopFailure`                       |                                              | done, the wait being the payload's `error` (`rate_limit`, …)               |
 
 The agent's pid is `CLAUDE_PID`, which Claude Code exports to its hooks.
 
@@ -121,13 +118,13 @@ Measured with Claude Code 2.1.332 (V1), and built in:
 - `AskUserQuestion` and `ExitPlanMode` fire `PermissionRequest` too, right after
   `PreToolUse`. So the wait comes from the tool, not the event, and the second
   event is no transition.
-- Esc fires no event: not when a command you approved is running, and not
-  when a permission dialog is open. The last event stays `PermissionRequest`,
-  so `idle_prompt` clears needs-input as well as running. It never clears done:
-  `idle_prompt` comes 60 s after every `Stop`, and would take an unvisited
-  red tab with it.
-- `permission_prompt`'s message is only "Claude needs your permission", with
-  no tool name.
+- Esc fires no event: not when a command you approved is running, and not when a
+  permission dialog is open. The last event stays `PermissionRequest`, so
+  `idle_prompt` clears needs-input as well as running. It never clears done:
+  `idle_prompt` comes 60 s after every `Stop`, and would take an unvisited red
+  tab with it.
+- `permission_prompt`'s message is only "Claude needs your permission", with no
+  tool name.
 - `PostToolUseFailure` carries the command's error in `error`; it is not the
   `StopFailure` error, and is not read.
 
@@ -137,23 +134,23 @@ and Claude Code wakes it when the call ends. The first `Stop` used to turn the
 tab red and send a done push, while the agent still had work coming. Now:
 
 - `PostToolUse` with `tool_response.timedOutAfterMs` appends
-  `tool_response.backgroundTaskId` to `@pigeon-bg`: one more tmux call, only
-  for a move, so the hot path is unchanged.
+  `tool_response.backgroundTaskId` to `@pigeon-bg`: one more tmux call, only for
+  a move, so the hot path is unchanged.
 - A `Stop` whose `background_tasks` lists a recorded task as `running` is no
-  transition. The tab keeps its running marker until `idle_prompt` clears it,
-  as it does for any idle prompt, and no push goes out. The `Stop` after the
-  agent wakes is done.
+  transition. The tab keeps its running marker until `idle_prompt` clears it, as
+  it does for any idle prompt, and no push goes out. The `Stop` after the agent
+  wakes is done.
 - That `Stop` also drops the recorded tasks it doesn't list as running, so
   `@pigeon-bg` stays short. A `Stop` that lists no running task reads nothing,
   so it pays no extra call; an ended task's id may wait there until a later
   `Stop` drops it, and it matches nothing meanwhile.
-- A call the agent itself ran with `run_in_background` has a
-  `backgroundTaskId` but no `timedOutAfterMs`, and its `Stop` is done: it may
-  be a server that never ends, and the agent's turn really is over.
+- A call the agent itself ran with `run_in_background` has a `backgroundTaskId`
+  but no `timedOutAfterMs`, and its `Stop` is done: it may be a server that
+  never ends, and the agent's turn really is over.
 
 After you approve a permission, the pane stays needs-input until the tool
-finishes: Claude Code fires nothing in between. A long tool run under manual
-AFK can therefore end in a needs-input push that you already answered.
+finishes: Claude Code fires nothing in between. A long tool run under manual AFK
+can therefore end in a needs-input push that you already answered.
 
 ## Pi
 
@@ -161,24 +158,23 @@ AFK can therefore end in a needs-input push that you already answered.
 `~/.pi/agent/settings.json` beside the others. Measured against Pi 1.6.0's own
 types and docs:
 
-| Pi event | State |
-|---|---|
-| `session_start` | off |
-| `agent_start` | running |
-| `ui_prompt_start` | needs-input: `<kind> dialog`, kind being select, confirm, input, editor or custom |
-| `ui_prompt_end` | running if Pi is busy (`!ctx.isIdle()`, read when the event fires), otherwise off |
-| `agent_settled` | done, or off when `aborted` (Esc) |
-| `session_shutdown` | off, awaited so Pi doesn't exit first |
+| Pi event           | State                                                                             |
+| ------------------ | --------------------------------------------------------------------------------- |
+| `session_start`    | off                                                                               |
+| `agent_start`      | running                                                                           |
+| `ui_prompt_start`  | needs-input: `<kind> dialog`, kind being select, confirm, input, editor or custom |
+| `ui_prompt_end`    | running if Pi is busy (`!ctx.isIdle()`, read when the event fires), otherwise off |
+| `agent_settled`    | done, or off when `aborted` (Esc)                                                 |
+| `session_shutdown` | off, awaited so Pi doesn't exit first                                             |
 
 - `agent_settled` is final: after `agent_end`, Pi can still retry, compact, or
-  run queued messages. Pi's docs name it as the event for status
-  integrations.
+  run queued messages. Pi's docs name it as the event for status integrations.
 - Pi awaits no `ui_prompt` handler, so the extension keeps its own order: each
-  call waits for the one before (a promise chain), and a failed call is
-  dropped without stopping the chain.
+  call waits for the one before (a promise chain), and a failed call is dropped
+  without stopping the chain.
 - The calls go through `pi.exec`, which spawns with `shell: false` in Pi's own
-  process group. `--pid` is Pi's pid (`process.pid`; the `pi` launcher
-  `exec`s Node, so it is the process in the pane).
+  process group. `--pid` is Pi's pid (`process.pid`; the `pi` launcher `exec`s
+  Node, so it is the process in the pane).
 - Pi's bash tool spawns with `detached: true`, a new session, so a `pi -p` it
   runs has no terminal: the same check that drops a `claude -p` drops it (V2).
 - With no `TMUX` or `TMUX_PANE`, the extension registers nothing.
@@ -198,52 +194,51 @@ config directory. Measured on OpenCode 2.0.18 (V3):
 
 - **The service is shared, and keeps one pane.** Its embedded docs say every
   interface connects to one background service, "which owns sessions,
-  configuration, plugins, permissions, and tool execution", and OpenCode
-  starts it on demand. A running service (`opencode serve --service`) had the
-  `TMUX` and `TMUX_PANE` of the process that started it. So a server plugin
-  can't know its pane, while a TUI plugin runs in the TUI process, whose parent
-  is the pane's shell and whose `TMUX_PANE` is the pane.
-- **Loading.** "The TUI loads the TUI parts of the plugins its server loads."
-  A plugin directory names its parts by file (`server` or `index`, `tui`), and
-  a symlinked directory in the global `plugins/` loads. A server part that
-  imports `@opencode/plugin` fails ("Cannot find package") without an npm
-  install, while the TUI provides `@opencode/plugin/tui` itself. So the plugin
-  is TUI-only, and needs no package: `tui.ts`, and `pigeon.ts` with the logic.
-- **Every TUI hears every session.** With two TUIs on one server, a run in
-  one sent `session.created`, `session.execution.started` and `.succeeded` to
-  both. `ui.router.current()` says what each shows: `{type: "session",
-  sessionID}` in one, `{type: "home"}` in the other. A pane acts on an event
-  when its session's root (`data.session.root()`) is shown, or is one whose
-  run started while shown, so a run keeps its pane when you look away, and a
-  subagent's prompt waits on its parent's pane. A subagent's own run starts
-  and ends nothing.
+  configuration, plugins, permissions, and tool execution", and OpenCode starts
+  it on demand. A running service (`opencode serve --service`) had the `TMUX`
+  and `TMUX_PANE` of the process that started it. So a server plugin can't know
+  its pane, while a TUI plugin runs in the TUI process, whose parent is the
+  pane's shell and whose `TMUX_PANE` is the pane.
+- **Loading.** "The TUI loads the TUI parts of the plugins its server loads." A
+  plugin directory names its parts by file (`server` or `index`, `tui`), and a
+  symlinked directory in the global `plugins/` loads. A server part that imports
+  `@opencode/plugin` fails ("Cannot find package") without an npm install, while
+  the TUI provides `@opencode/plugin/tui` itself. So the plugin is TUI-only, and
+  needs no package: `tui.ts`, and `pigeon.ts` with the logic.
+- **Every TUI hears every session.** With two TUIs on one server, a run in one
+  sent `session.created`, `session.execution.started` and `.succeeded` to both.
+  `ui.router.current()` says what each shows: `{type: "session", sessionID}` in
+  one, `{type: "home"}` in the other. A pane acts on an event when its session's
+  root (`data.session.root()`) is shown, or is one whose run started while
+  shown, so a run keeps its pane when you look away, and a subagent's prompt
+  waits on its parent's pane. A subagent's own run starts and ends nothing.
 - **The events.** The names the spec found in the binary (`session.status`,
   `session.idle`, `session.error`, `permission.rejected`) never fired. These
   did, through `data.listen`, each as `{name, details: {type, data}}`:
 
-| Event | data | State |
-|---|---|---|
-| `session.execution.started` | `sessionID` | running |
-| `permission.asked` | `sessionID`, `action` (`edit`), `resources`, `metadata` (the patch) | needs-input: `<action> permission` |
-| `permission.replied` | `sessionID`, `reply`: `once`, `always` or `reject` | running; a reject is followed by `interrupted` (`shutdown`) |
-| `form.created` | `form.sessionID`, `form.metadata.kind` (`question`), `form.fields[].title` (the header) | needs-input: `question: <title>` |
-| `form.replied`, `form.cancelled` | `sessionID` | running |
-| `session.execution.succeeded` | `sessionID` | done |
-| `session.execution.failed` | `sessionID`, `error`: `Session.StructuredError` `{type, message, status?}` | done, with `error.type` |
-| `session.execution.interrupted` | `sessionID`, `reason`: `user`, `shutdown`, `superseded` or `inactivity` | off |
+| Event                            | data                                                                                    | State                                                       |
+| -------------------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `session.execution.started`      | `sessionID`                                                                             | running                                                     |
+| `permission.asked`               | `sessionID`, `action` (`edit`), `resources`, `metadata` (the patch)                     | needs-input: `<action> permission`                          |
+| `permission.replied`             | `sessionID`, `reply`: `once`, `always` or `reject`                                      | running; a reject is followed by `interrupted` (`shutdown`) |
+| `form.created`                   | `form.sessionID`, `form.metadata.kind` (`question`), `form.fields[].title` (the header) | needs-input: `question: <title>`                            |
+| `form.replied`, `form.cancelled` | `sessionID`                                                                             | running                                                     |
+| `session.execution.succeeded`    | `sessionID`                                                                             | done                                                        |
+| `session.execution.failed`       | `sessionID`, `error`: `Session.StructuredError` `{type, message, status?}`              | done, with `error.type`                                     |
+| `session.execution.interrupted`  | `sessionID`, `reason`: `user`, `shutdown`, `superseded` or `inactivity`                 | off                                                         |
 
 The plugin reads `action`, the first field's title and `error.type`, never a
 patch, a resource or a message. Its calls go through `node:child_process` with
 no shell, one at a time, and `--pid` is the TUI's pid. Quitting runs the
-plugin's cleanup, which clears the pane with a synchronous call before
-OpenCode exits.
+plugin's cleanup, which clears the pane with a synchronous call before OpenCode
+exits.
 
 ## hax
 
-[hax](https://github.com/OleksandrChekhovskyi/hax) runs no hooks and loads
-no plugins, by design. A hax after 0.7.0 reports its state to the terminal
-instead (V11): an OSC 7501 escape sequence, written to stdout among the bytes
-that draw its interface, which a terminal acts on and never draws.
+[hax](https://github.com/OleksandrChekhovskyi/hax) runs no hooks and loads no
+plugins, by design. A hax after 0.7.0 reports its state to the terminal instead
+(V11): an OSC 7501 escape sequence, written to stdout among the bytes that draw
+its interface, which a terminal acts on and never draws.
 
 ```
 ESC ] 7501 ; state=working:app=hax ESC \
@@ -254,57 +249,57 @@ outer terminal sees it. But `pipe-pane -O` hands a command the pane's output
 raw, as hax draws it (V13). So `pigeon run hax` opens a pipe on the pane, then
 execs hax, and `pigeon hook hax`, the tap, reads hax's output from the pipe:
 
-| Report | State |
-|---|---|
-| `working` | running |
-| `blocked` | needs-input: `enter to continue`. hax sends it only for its `max_turns` pause |
-| `done` | done |
-| `error` | done, with the error `error`: the report carries no type |
-| `idle` | off at startup, and when the report before it was `working` (Esc, a pause, a cancelled compaction). After `done`, `blocked` or `error` it means you typed at the prompt, and the state stays |
-| `clear` | off: hax exits, or stops on Ctrl-Z. On `fg` it sends its state again |
+| Report    | State                                                                                                                                                                                        |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `working` | running                                                                                                                                                                                      |
+| `blocked` | needs-input: `enter to continue`. hax sends it only for its `max_turns` pause                                                                                                                |
+| `done`    | done                                                                                                                                                                                         |
+| `error`   | done, with the error `error`: the report carries no type                                                                                                                                     |
+| `idle`    | off at startup, and when the report before it was `working` (Esc, a pause, a cancelled compaction). After `done`, `blocked` or `error` it means you typed at the prompt, and the state stays |
+| `clear`   | off: hax exits, or stops on Ctrl-Z. On `fg` it sends its state again                                                                                                                         |
 
-**The tap.** It splits its input on ESC, so a report is one record however
-tmux splits the output it hands on, and acts only on a record that starts
-`]7501;`. hax's spinner draws the word `working...` as text, so a word means
-nothing. The pairs are `key=value`, separated by `:`, in any order, and a BEL
-ends a report as well as ST. A state the tap doesn't know changes nothing, and
-is no report before an idle. Running, needs-input and done pass hax's pid, so
-they count only while hax owns the pane's terminal; off never does, because
-hax has handed the terminal back by the time the tap reads the clear of a
-Ctrl-Z or of its exit. When its input ends, the tap sets the pane off, unless
-a newer hax's tap has taken the pane (its `@pigeon-tap` names another pid).
-In bash 5.3 it took 1.1 s for 1 MB of hax's output; a turn that drew 10 KB
-cost about 10 ms, spread over the turn.
+**The tap.** It splits its input on ESC, so a report is one record however tmux
+splits the output it hands on, and acts only on a record that starts `]7501;`.
+hax's spinner draws the word `working...` as text, so a word means nothing. The
+pairs are `key=value`, separated by `:`, in any order, and a BEL ends a report
+as well as ST. A state the tap doesn't know changes nothing, and is no report
+before an idle. Running, needs-input and done pass hax's pid, so they count only
+while hax owns the pane's terminal; off never does, because hax has handed the
+terminal back by the time the tap reads the clear of a Ctrl-Z or of its exit.
+When its input ends, the tap sets the pane off, unless a newer hax's tap has
+taken the pane (its `@pigeon-tap` names another pid). In bash 5.3 it took 1.1 s
+for 1 MB of hax's output; a turn that drew 10 KB cost about 10 ms, spread over
+the turn.
 
 **The launcher.** `pigeon run hax ARGS`, which an alias makes the hax you type:
 
 1. It reads the pane's `#{pane_pipe}` and `@pigeon-tap`. A pane takes one pipe
    at a time, so a pane that already pipes its output to anything but a tap
-   keeps that pipe, hax runs there untracked, and the log says so. A tap left
-   by an earlier hax in the pane (stopped with Ctrl-Z, or one whose lifeline
+   keeps that pipe, hax runs there untracked, and the log says so. A tap left by
+   an earlier hax in the pane (stopped with Ctrl-Z, or one whose lifeline
    outlived it) is replaced: the hax that runs now is the one to follow.
 2. It starts the lifeline: `exec 7> >(watcher)`. The watcher, in a process
-   substitution, reads the pipe until hax, its only writer, has exited (V15).
-   It shares hax's process group, so the terminal's job-control signals reach
-   it. bash already ignores SIGINT and SIGQUIT there, as in any asynchronous
-   command without job control. SIGTSTP the watcher ignores itself, and must:
-   without that, Ctrl-Z stopped it with hax, and once that stopped hax was
-   killed, the watcher's orphaned group got SIGHUP, and it died with the tap
-   still open (measured, 2026-11-28).
+   substitution, reads the pipe until hax, its only writer, has exited (V15). It
+   shares hax's process group, so the terminal's job-control signals reach it.
+   bash already ignores SIGINT and SIGQUIT there, as in any asynchronous command
+   without job control. SIGTSTP the watcher ignores itself, and must: without
+   that, Ctrl-Z stopped it with hax, and once that stopped hax was killed, the
+   watcher's orphaned group got SIGHUP, and it died with the tap still open
+   (measured, 2026-11-28).
 3. It opens the tap, and sets `@pigeon-tap` to its own pid, in one tmux call.
    tmux runs a pipe-pane command with the environment its server started with
    (V14), so the command carries `TMUX`, `TMUX_PANE`, `PATH`, `HOME`, the
    locale, the XDG directories and Pigeon's own variables from the pane, each
-   single-quoted for sh. tmux runs the command through strftime, then expands
-   it as a format (V17), so every `%` and every `#` is doubled.
+   single-quoted for sh. tmux runs the command through strftime, then expands it
+   as a format (V17), so every `%` and every `#` is doubled.
 4. It execs hax. hax keeps the launcher's pid, which the tap already has, and
-   leads the job, so tmux names the window after it, and Ctrl-C and Ctrl-Z
-   work as they would without Pigeon. Its exit status is the command's.
+   leads the job, so tmux names the window after it, and Ctrl-C and Ctrl-Z work
+   as they would without Pigeon. Its exit status is the command's.
 
 When hax exits, the watcher closes the pipe if `@pigeon-tap` still names this
-hax, and unsets it, in one `if-shell -F`, so the exit of a hax whose tap
-another replaced leaves the newer tap open. Outside tmux, or with no terminal
-on stdin and stdout (`hax -p` in a script), the launcher only execs hax.
+hax, and unsets it, in one `if-shell -F`, so the exit of a hax whose tap another
+replaced leaves the newer tap open. Outside tmux, or with no terminal on stdin
+and stdout (`hax -p` in a script), the launcher only execs hax.
 
 `PIGEON_HAX` names the hax binary when it isn't the `hax` on PATH. A `hax` on
 PATH that is itself a wrapper running `pigeon run hax` would exec forever, so
@@ -312,29 +307,28 @@ each launcher exports `PIGEON_RUN_DEPTH`, one more than it got, and refuses to
 run past 8. Only an interactive shell expands the alias, so the `hax -p`
 subagents that hax starts from its bash tool start hax itself.
 
-**What it doesn't see.** hax has no permission prompts and no question tool,
-so needs-input comes only from `max_turns`, which is unlimited by default.
+**What it doesn't see.** hax has no permission prompts and no question tool, so
+needs-input comes only from `max_turns`, which is unlimited by default.
 Approvals come from hangman: its client runs in hax's bash tool, which keeps
 `TMUX_PANE` and starts each command with `setsid` under hax (V16). And hax
-writes the model's text to the terminal as it is (hax 059d3ab), escape
-sequences included, so a model can forge a report; the next real one replaces
-it.
+writes the model's text to the terminal as it is (hax 059d3ab), escape sequences
+included, so a model can forge a report; the next real one replaces it.
 
-`pigeon install hax` edits nothing: it prints the alias. `pigeon status`
-can't see an alias, so it checks that the hax on PATH carries the report
-(`grep -a` for `]7501;state=` in the binary), and names each pane whose
+`pigeon install hax` edits nothing: it prints the alias. `pigeon status` can't
+see an alias, so it checks that the hax on PATH carries the report (`grep -a`
+for `]7501;state=` in the binary), and names each pane whose
 `pane_current_command` is `hax` with no `@pigeon-tap`, which fails the check.
 
 ## hangman
 
 [hangman](https://github.com/jvinet/hangman) runs an agent's commands for
-protected environments on another machine, once its operator approves each
-one. While a request waits, the agent does nothing, and the harness only
-reports a running tool, so no harness event can show the wait. hangman's
-client can: it runs in the agent's Bash tool, on the agent's machine, and
-knows when its request goes `pending` and when it stops. Its `client.toml`
-setting `notify` (hangman's `internal/client/notify.go`) names a command it
-runs then, with `wait` or `end`:
+protected environments on another machine, once its operator approves each one.
+While a request waits, the agent does nothing, and the harness only reports a
+running tool, so no harness event can show the wait. hangman's client can: it
+runs in the agent's Bash tool, on the agent's machine, and knows when its
+request goes `pending` and when it stops. Its `client.toml` setting `notify`
+(hangman's `internal/client/notify.go`) names a command it runs then, with
+`wait` or `end`:
 
 ```toml
 notify = ["/home/you/.tmux/plugins/pigeon/bin/pigeon", "hook", "hangman"]
@@ -345,12 +339,12 @@ from hangman, and `TMUX` and `TMUX_PANE` from the client's own environment,
 which the agent's Bash tool passed down. It runs in event mode, as the harness
 hooks do.
 
-**A hold, not a state.** The pane's requests are `@pigeon-hold`, one
-` PID-CODE` entry per client, apart from `@pigeon-state`:
+**A hold, not a state.** The pane's requests are `@pigeon-hold`, one ` PID-CODE`
+entry per client, apart from `@pigeon-state`:
 
-- A request outlives the tool call that sent it. At the Bash timeout Claude
-  Code fires `PostToolUse` and the agent ends its turn (V8), while the client
-  still waits. A state would have been overwritten by running and done there.
+- A request outlives the tool call that sent it. At the Bash timeout Claude Code
+  fires `PostToolUse` and the agent ends its turn (V8), while the client still
+  waits. A state would have been overwritten by running and done there.
 - `pigeon.tmux` shows a held pane as needs-approval, between needs-input and
   done, so the agent's state needs no copy kept aside to come back to.
 - `pigeon_transition` holds back a done while the pane holds a request whose
@@ -361,32 +355,32 @@ hooks do.
   clients can't lose each other's entries.
 
 **Which pane.** The client's `TMUX_PANE` names the pane only when the agent in
-that pane runs the client. A wait first walks up from the client's pid, with
-one `ps` of every process, to a process that owns the pane's terminal as its
+that pane runs the client. A wait first walks up from the client's pid, with one
+`ps` of every process, to a process that owns the pane's terminal as its
 foreground group (`pigeon_pane_owns_pid`). The client itself owns nothing,
-because Claude Code's Bash tool starts each command in a session of its own,
-but the agent above it does (V9). An OpenCode bash tool runs in the service
-every TUI shares, whose `TMUX_PANE` is whichever pane started it (V3), so its
-client is dropped. A child agent's client holds its parent's pane, which is
-right: the parent waits on it too.
+because Claude Code's Bash tool starts each command in a session of its own, but
+the agent above it does (V9). An OpenCode bash tool runs in the service every
+TUI shares, whose `TMUX_PANE` is whichever pane started it (V3), so its client
+is dropped. A child agent's client holds its parent's pane, which is right: the
+parent waits on it too.
 
-**A client that dies without its end** leaves an entry. `kill -0` on its pid,
-a builtin, tells: a done is held back only by a live client, and a wait or a
-transition that writes removes the dead entries. An entry stays only until
-the next write; the formats can't check a pid, so a dead entry can color the
-tab until then. hangman runs its end before it withdraws an interrupted
-request, because Claude Code sends SIGKILL 1.5 s after SIGTERM.
+**A client that dies without its end** leaves an entry. `kill -0` on its pid, a
+builtin, tells: a done is held back only by a live client, and a wait or a
+transition that writes removes the dead entries. An entry stays only until the
+next write; the formats can't check a pid, so a dead entry can color the tab
+until then. hangman runs its end before it withdraws an interrupted request,
+because Claude Code sends SIGKILL 1.5 s after SIGTERM.
 
 **Costs.** A wait is a read, the `ps`, and a write that reads back the hold's
-counter and the AFK flag for dispatch: two tmux calls and one `ps`. An end is
-a read and a write. Neither is on an agent's hot path.
+counter and the AFK flag for dispatch: two tmux calls and one `ps`. An end is a
+read and a write. Neither is on an agent's hot path.
 
-| Event | Hold | Attention | Push |
-|---|---|---|---|
-| `wait` | appends ` PID-CODE`, bumps `@pigeon-hold-seq` | set when no client views the window | dispatched as needs-approval |
-| `wait` again from the same client | unchanged | | |
-| `end` | removes the client's entry | | |
-| a client that isn't the pane agent's | unchanged | | |
+| Event                                | Hold                                          | Attention                           | Push                         |
+| ------------------------------------ | --------------------------------------------- | ----------------------------------- | ---------------------------- |
+| `wait`                               | appends ` PID-CODE`, bumps `@pigeon-hold-seq` | set when no client views the window | dispatched as needs-approval |
+| `wait` again from the same client    | unchanged                                     |                                     |                              |
+| `end`                                | removes the client's entry                    |                                     |                              |
+| a client that isn't the pane agent's | unchanged                                     |                                     |                              |
 
 ## AFK Mode
 
@@ -395,8 +389,8 @@ option `@pigeon-afk`. `<prefix> BSpace` toggles it with no shell, and
 `pigeon afk on|off|toggle|status` does the same from scripts. The indicator in
 `#{E:@pigeon-fmt-afk}` shows manual AFK only.
 
-Effective AFK is worked out when an event arrives, and again before a push
-goes out, so no daemon is needed. It holds when:
+Effective AFK is worked out when an event arrives, and again before a push goes
+out, so no daemon is needed. It holds when:
 
 - the manual flag is on;
 - `AFK_WHEN_DETACHED=on` and `tmux list-clients` is empty; or
@@ -410,18 +404,18 @@ rule is on and only on a transition to needs-input or done.
 ## The config file
 
 `~/.config/pigeon/config` (`$XDG_CONFIG_HOME/pigeon/config`, or
-`$PIGEON_CONFIG`), from `config.example`. It says what Pigeon does and holds
-the ntfy credentials; tmux options say how it looks. Without it, Pigeon colors
-tabs and toggles AFK, and sends nothing.
+`$PIGEON_CONFIG`), from `config.example`. It says what Pigeon does and holds the
+ntfy credentials; tmux options say how it looks. Without it, Pigeon colors tabs
+and toggles AFK, and sends nothing.
 
 It is `KEY=value` lines, read with `read`, and never sourced: `$(...)` in a
-value stays text, and a line that isn't `KEY=value` is a warning, not a
-command. A value may be quoted with `'...'` or `"..."`, with no escapes. As in
-the shell, a `#` that follows whitespace starts a comment, including the
-whitespace after `=`, so `NTFY_TOPIC=   # note` is empty, while `pass#word`
-keeps its `#`. An unknown key or a bad value is a warning, and the key keeps its
-default. `pigeon status` shows the warnings, the delivery logs them, and
-Pigeon warns when group or others can read the file.
+value stays text, and a line that isn't `KEY=value` is a warning, not a command.
+A value may be quoted with `'...'` or `"..."`, with no escapes. As in the shell,
+a `#` that follows whitespace starts a comment, including the whitespace after
+`=`, so `NTFY_TOPIC=   # note` is empty, while `pass#word` keeps its `#`. An
+unknown key or a bad value is a warning, and the key keeps its default.
+`pigeon status` shows the warnings, the delivery logs them, and Pigeon warns
+when group or others can read the file.
 
 ## Dispatch and delivery
 
@@ -437,26 +431,26 @@ starts a delivery and returns. Running and off never send.
 
 A delivery runs in a detached background process:
 
-- its own process group (`set -m` around the `&`), so a harness that kills
-  its hook's process group once the hook exits doesn't take it along;
+- its own process group (`set -m` around the `&`), so a harness that kills its
+  hook's process group once the hook exits doesn't take it along;
 - `SIGHUP` ignored;
-- none of the hook's pipes: event mode has already pointed stdout at
-  `/dev/null` and stderr at the log, and the subshell points stdin and stdout
-  at `/dev/null` again. A harness reads its hook's stdout to EOF, so a held
-  pipe would hold the agent until the push went out.
+- none of the hook's pipes: event mode has already pointed stdout at `/dev/null`
+  and stderr at the log, and the subshell points stdin and stdout at `/dev/null`
+  again. A harness reads its hook's stdout to EOF, so a held pipe would hold the
+  agent until the push went out.
 
-It sleeps for the settle delay (`NTFY_DELAY`, 10 s), then sends only if the
-pane still exists, its `@pigeon-seq` is unchanged, and, for an `afk` method,
-AFK still holds. Each decision is logged at debug level, so a test that expects
-no push waits for the reason.
+It sleeps for the settle delay (`NTFY_DELAY`, 10 s), then sends only if the pane
+still exists, its `@pigeon-seq` is unchanged, and, for an `afk` method, AFK
+still holds. Each decision is logged at debug level, so a test that expects no
+push waits for the reason.
 
 A needs-approval comes from a hangman wait, not a transition: its write reads
 back `@pigeon-hold-seq` instead, and its delivery checks that counter, which
 only a new request bumps, so the agent's own transitions can't cancel it. It
-sends only if a live client is still held, and names every held request's
-code. Requests sent together get one push: each one's delivery is cancelled
-by the next, and the last one's sends for all. A request decided within the
-delay sends nothing.
+sends only if a live client is still held, and names every held request's code.
+Requests sent together get one push: each one's delivery is cancelled by the
+next, and the last one's sends for all. A request decided within the delay sends
+nothing.
 
 ## ntfy
 
@@ -465,18 +459,24 @@ environment variables, so every field is escaped, and the topic, which on
 ntfy.sh is the secret, reaches no argv:
 
 ```json
-{"topic": "...", "title": "claude needs input", "message": "main:3 pigeon · pigeon/ · Bash permission", "priority": 4, "tags": ["question"]}
+{
+  "topic": "...",
+  "title": "claude needs input",
+  "message": "main:3 pigeon · pigeon/ · Bash permission",
+  "priority": 4,
+  "tags": ["question"]
+}
 ```
 
-| | needs-input | needs-approval | done | done, on an error |
-|---|---|---|---|---|
-| Title | `<agent> needs input` | `<agent> needs approval` | `<agent> is done` | `<agent> stopped: <error>` |
-| Message | `<session>:<index> <window> · <dir>/ · <wait>` | `<session>:<index> <window> · <dir>/ · hangman <codes>` | `<session>:<index> <window> · <dir>/` | as for done |
-| Priority | 4 | 4 | 3 | 4 |
-| Tags | `question` | `lock` | `white_check_mark` | `warning` |
+|          | needs-input                                    | needs-approval                                          | done                                  | done, on an error          |
+| -------- | ---------------------------------------------- | ------------------------------------------------------- | ------------------------------------- | -------------------------- |
+| Title    | `<agent> needs input`                          | `<agent> needs approval`                                | `<agent> is done`                     | `<agent> stopped: <error>` |
+| Message  | `<session>:<index> <window> · <dir>/ · <wait>` | `<session>:<index> <window> · <dir>/ · hangman <codes>` | `<session>:<index> <window> · <dir>/` | as for done                |
+| Priority | 4                                              | 4                                                       | 3                                     | 4                          |
+| Tags     | `question`                                     | `lock`                                                  | `white_check_mark`                    | `warning`                  |
 
-A needs-approval in a pane with no agent, from a client a person ran by hand,
-is titled `a command needs approval`.
+A needs-approval in a pane with no agent, from a client a person ran by hand, is
+titled `a command needs approval`.
 
 `<dir>` is the base name of the pane's directory, and `<window>` the window's
 name as tmux keeps it. tmux stores a window name vis-encoded, so a `\` in one
@@ -485,10 +485,9 @@ arrives as `\\`, as the status line shows it.
 A token goes as `Authorization: Bearer`, and a user and password as
 `Authorization: Basic`, base64-encoded by jq from a pipe. curl reads the header
 from a process substitution (`-H @/dev/fd/3`), never from its command line,
-where `ps` would show it. curl gets `--proto =http,https`, 10 s and one
-attempt; any answer but a 2xx is logged with the server's reply.
-`pigeon notify-test` sends one push through the same function, whatever AFK
-and the delay say.
+where `ps` would show it. curl gets `--proto =http,https`, 10 s and one attempt;
+any answer but a 2xx is logged with the server's reply. `pigeon notify-test`
+sends one push through the same function, whatever AFK and the delay say.
 
 ## Install
 
@@ -496,53 +495,53 @@ Pigeon is installed as a git clone, and every part of it names that clone by
 path. tmux records where it loaded `pigeon.tmux` from (`@pigeon-root`), and
 `pigeon install` writes the clone's `bin/pigeon`, Pi extension and OpenCode
 directory into each harness's config; `pigeon status` checks that they agree.
-TPM keeps the clone (`set -g @plugin`, in `~/.tmux/plugins/pigeon`) and
-updates it with `git pull`; a `run-shell` line loads a clone kept by hand.
-There is no `make install`: a copy of the files would lose the `git pull` that
-updates the clone.
+TPM keeps the clone (`set -g @plugin`, in `~/.tmux/plugins/pigeon`) and updates
+it with `git pull`; a `run-shell` line loads a clone kept by hand. There is no
+`make install`: a copy of the files would lose the `git pull` that updates the
+clone.
 
 `pigeon version` prints the release, `PIGEON_VERSION` in `bin/pigeon`, and the
 clone's commit, which says exactly which code runs between releases. One
-`git describe --always --dirty --exclude='*'` reads the commit, and its
-`-dirty` when a tracked file has changed. It runs only when the checkout has a
-`.git` of its own: a copy kept inside another repository, such as a dotfiles
-repository, would otherwise report that repository's commit.
+`git describe --always --dirty --exclude='*'` reads the commit, and its `-dirty`
+when a tracked file has changed. It runs only when the checkout has a `.git` of
+its own: a copy kept inside another repository, such as a dotfiles repository,
+would otherwise report that repository's commit.
 
 `pigeon install claude` merges `integrations/claude/hooks.json` into
 `~/.claude/settings.json` (`CLAUDE_CONFIG_DIR` moves it):
 
-1. A hook entry is Pigeon's when its command runs `bin/pigeon hook claude`,
-   from any checkout. Install first removes every such entry, so a second
-   install, or one from a new checkout, replaces rather than adds.
+1. A hook entry is Pigeon's when its command runs `bin/pigeon hook claude`, from
+   any checkout. Install first removes every such entry, so a second install, or
+   one from a new checkout, replaces rather than adds.
 2. Each event gets its own matcher group, appended. The command is this
    checkout's `bin/pigeon`, single-quoted only when the shell would split the
    path.
-3. `pigeon_rewrite_json` saves a copy in `~/.local/state/pigeon/backups/`, writes
-   the new version to a temp file beside the target (which takes the
+3. `pigeon_rewrite_json` saves a copy in `~/.local/state/pigeon/backups/`,
+   writes the new version to a temp file beside the target (which takes the
    target's mode), checks that jq parses it as an object, and moves it over the
    target. A symlinked settings file stays a link; its target is replaced.
 
-Uninstall removes Pigeon's entries, then each group and event that held one
-and is left empty. Install then uninstall is equal to the original under
-`jq -S`. jq may reformat whitespace. One case does not round-trip: an event
-whose array was empty before install is removed. `pigeon status` checks that
-every event has Pigeon's hook and that each runs this checkout.
+Uninstall removes Pigeon's entries, then each group and event that held one and
+is left empty. Install then uninstall is equal to the original under `jq -S`. jq
+may reformat whitespace. One case does not round-trip: an event whose array was
+empty before install is removed. `pigeon status` checks that every event has
+Pigeon's hook and that each runs this checkout.
 
-`pigeon install hax` writes nothing: hax has no config Pigeon could add to,
-and its wiring is an alias in your shell's rc file, which install prints and
+`pigeon install hax` writes nothing: hax has no config Pigeon could add to, and
+its wiring is an alias in your shell's rc file, which install prints and
 uninstall tells you to remove. `install all` includes it, for the line it
-prints. See *hax* for what `pigeon status` checks instead.
+prints. See _hax_ for what `pigeon status` checks instead.
 
 ## Tab coloring
 
 `pigeon.tmux` sets three format options, which your own formats reference with
 `#{E:...}`:
 
-| Reference | Put it in | Expands to |
-|---|---|---|
-| `#{E:@pigeon-fmt-tab}` | `window-status-format` | The needs-input, needs-approval or done style, when the window has `@pigeon-attn` and a pane in that state |
-| `#{E:@pigeon-fmt-running}` | Both window-status formats | The running marker, when a pane in the window is `running` and the tab shows no color |
-| `#{E:@pigeon-fmt-afk}` | `status-left` | The AFK indicator, when `@pigeon-afk` is 1 |
+| Reference                  | Put it in                  | Expands to                                                                                                 |
+| -------------------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `#{E:@pigeon-fmt-tab}`     | `window-status-format`     | The needs-input, needs-approval or done style, when the window has `@pigeon-attn` and a pane in that state |
+| `#{E:@pigeon-fmt-running}` | Both window-status formats | The running marker, when a pane in the window is `running` and the tab shows no color                      |
+| `#{E:@pigeon-fmt-afk}`     | `status-left`              | The AFK indicator, when `@pigeon-afk` is 1                                                                 |
 
 - The pane loop `#{P:...}` visits every pane of the window. It takes one
   argument: a second one is the format for the active pane, so a stray comma
@@ -551,23 +550,22 @@ prints. See *hax* for what `pigeon status` checks instead.
   rather than pasting their values in. A style's commas would split the
   conditional around it, and a changed style takes effect at the next redraw.
 - **Precedence.** needs-input beats needs-approval, which beats done, which
-  beats running. A window shows one state, the highest of its panes', and
-  only the colored three need attention to show. So a tab colored for a done
-  pane shows no marker for a running one; once you have visited the window,
-  the marker shows. A held pane is one whose `@pigeon-hold` is not empty, a
-  second pane loop beside the state's.
+  beats running. A window shows one state, the highest of its panes', and only
+  the colored three need attention to show. So a tab colored for a done pane
+  shows no marker for a running one; once you have visited the window, the
+  marker shows. A held pane is one whose `@pigeon-hold` is not empty, a second
+  pane loop beside the state's.
 - **Attention.** A transition to needs-input or done, and a hangman wait, set
-  the window's `@pigeon-attn` only when `#{window_active_clients}` is 0, so a change you
-  watch colors nothing. Hooks at index 110 unset it when a client views the
-  window: `session-window-changed`, `client-session-changed` and
-  `client-attached`. A hook of your own at another index, such as 100, is
-  left alone. A hook acts only while `#{window_active_clients}` is nonzero,
-  because `session-window-changed` also fires when no client is attached (V5).
+  the window's `@pigeon-attn` only when `#{window_active_clients}` is 0, so a
+  change you watch colors nothing. Hooks at index 110 unset it when a client
+  views the window: `session-window-changed`, `client-session-changed` and
+  `client-attached`. A hook of your own at another index, such as 100, is left
+  alone. A hook acts only while `#{window_active_clients}` is nonzero, because
+  `session-window-changed` also fires when no client is attached (V5).
 - **AFK key.** `<prefix> @pigeon-afk-key` (default `BSpace`) runs
   `set-option -gF @pigeon-afk '#{?#{==:#{@pigeon-afk},1},0,1}'` and
   `refresh-client -S`, with no shell. When the key changes, the next run of
-  `pigeon.tmux` unbinds the old one, but only if its binding is still
-  Pigeon's.
+  `pigeon.tmux` unbinds the old one, but only if its binding is still Pigeon's.
 - **Loading again.** Look options get defaults only where unset, so yours win
   wherever the `run-shell` line sits. The format options, the hooks (by index)
   and the keys are set each time, and manual AFK keeps its value.
@@ -581,51 +579,51 @@ popup. `pigeon status` prints the same rows through the same reader
 
 **Reading the rows** takes one tmux call, whatever the number of panes: three
 `list-panes -a -f '#{||:#{@pigeon-state},#{@pigeon-hold}}'` chained with `\;`.
-Session names, window names and the wait are free text, which may hold the
-`|` that separates fields, so each list carries one of them, last on its line.
-Each line starts with its pane id, and the three lists must agree.
+Session names, window names and the wait are free text, which may hold the `|`
+that separates fields, so each list carries one of them, last on its line. Each
+line starts with its pane id, and the three lists must agree.
 
 - One `list-panes` with a three-line format would do on tmux 3.8, but 3.5a
-  prints the newline in a format as `_`. A newline in a value comes through
-  raw on both, so a wait set by hand with one gets its rest back on its row.
+  prints the newline in a format as `_`. A newline in a value comes through raw
+  on both, so a wait set by hand with one gets its rest back on its row.
   Pigeon's own writes never hold one.
-- A hold whose client has died is dropped (`kill -0`), as `pigeon status`
-  did before.
+- A hold whose client has died is dropped (`kill -0`), as `pigeon status` did
+  before.
 - With 10 agent panes, `pigeon status` went from 35 tmux calls and 114 ms to 6
-  calls and 39 ms, with the same rows. `pigeon panes`, piped, takes one call
-  and 12 ms (2026-11-26).
+  calls and 39 ms, with the same rows. `pigeon panes`, piped, takes one call and
+  12 ms (2026-11-26).
 
 **The list** runs when stdin and stdout are a terminal, inside tmux or with
 `--client`. Otherwise `pigeon panes` prints the rows once.
 
 - It reads the rows every 2 s (`PIGEON_PANES_REFRESH`), and the selection
-  follows its pane id while rows come and go. When the selected pane goes,
-  the selection stays at its row.
+  follows its pane id while rows come and go. When the selected pane goes, the
+  selection stays at its row.
 - At the first read it selects the pane that most needs you, in the tabs'
-  precedence (needs-input, needs-approval, done, running). Among panes in
-  one state, one whose window has attention comes first.
+  precedence (needs-input, needs-approval, done, running). Among panes in one
+  state, one whose window has attention comes first.
 - Up and Down, or k and j, move. Enter runs `switch-client -Z -t %N`, which
   selects the pane's session, window and pane in one call, and the list ends.
-  This is choose-tree's own default, and `-Z` keeps a zoomed window zoomed.
-  The visit hooks then clear the window's attention, as for any visit. q or
-  Esc ends the list.
-- Each state shows in its tab's style. Running, which has no tab color,
-  shows in `@pigeon-running-style` (default `bg=green,fg=black`), which only
-  the list uses. `pigeon_style_sgr` turns a tmux style into an SGR sequence.
-  It knows the color names, `bright*`, `colourN`, `#rrggbb`, `default` and
-  six attributes. A tmux 3.8 theme color (`themeyellow`, ...) follows the
-  client's light or dark background, which a program in a pane can't see, so
-  it shows as the ANSI color it is named after.
+  This is choose-tree's own default, and `-Z` keeps a zoomed window zoomed. The
+  visit hooks then clear the window's attention, as for any visit. q or Esc ends
+  the list.
+- Each state shows in its tab's style. Running, which has no tab color, shows in
+  `@pigeon-running-style` (default `bg=green,fg=black`), which only the list
+  uses. `pigeon_style_sgr` turns a tmux style into an SGR sequence. It knows the
+  color names, `bright*`, `colourN`, `#rrggbb`, `default` and six attributes. A
+  tmux 3.8 theme color (`themeyellow`, ...) follows the client's light or dark
+  background, which a program in a pane can't see, so it shows as the ANSI color
+  it is named after.
 - The terminal gets the alternate screen, no cursor, no line wrap (a line too
-  long is clipped, not wrapped) and `stty -echo -icanon`. All of it is put
-  back on exit, including on INT, TERM and HUP. Each frame is written whole
-  over the last, with no clear, so nothing flickers. The size is read at
-  each frame (`stty size`), so a resize shows within a second.
+  long is clipped, not wrapped) and `stty -echo -icanon`. All of it is put back
+  on exit, including on INT, TERM and HUP. Each frame is written whole over the
+  last, with no clear, so nothing flickers. The size is read at each frame
+  (`stty size`), so a resize shows within a second.
 - **bash 3.2.** `read -t` takes whole seconds, and it returns 1 for a timeout
-  and for the end of input alike. The loop reads one key with a 1 s timeout,
-  and tells the two apart by `SECONDS`: only a timeout lasts the full second.
-  A lone Esc must wait to see that no sequence follows it: 0.05 s on bash 4
-  and later, 1 s on 3.2.
+  and for the end of input alike. The loop reads one key with a 1 s timeout, and
+  tells the two apart by `SECONDS`: only a timeout lasts the full second. A lone
+  Esc must wait to see that no sequence follows it: 0.05 s on bash 4 and later,
+  1 s on 3.2.
 
 **The popup.** `pigeon.tmux` binds `<prefix> @pigeon-panes-key` (default `P`)
 to:
@@ -634,26 +632,25 @@ to:
 run-shell -b '#{q:@pigeon-root}/bin/pigeon panes --popup #{q:client_name}'
 ```
 
-- The client's name has to come from the key, because a command run in a
-  popup can't tell which client shows it (V10). run-shell expands formats in
-  its command. display-popup expands neither its command nor its `-e` values:
-  on 3.8 and 3.5a, the popup got `#{client_name}` as written. `#{q:}`
-  quotes each value for sh. With `-b`, the key's command queue doesn't wait on
-  the popup.
+- The client's name has to come from the key, because a command run in a popup
+  can't tell which client shows it (V10). run-shell expands formats in its
+  command. display-popup expands neither its command nor its `-e` values: on 3.8
+  and 3.5a, the popup got `#{client_name}` as written. `#{q:}` quotes each value
+  for sh. With `-b`, the key's command queue doesn't wait on the popup.
 - `pigeon panes --popup CLIENT` reads the rows and the client's size. It opens
-  `display-popup -c CLIENT -E -T ' pigeon '`, sized to fit a line for each
-  row, the header, a blank line, the footer and the border. Both sizes are
-  capped at the client's, because tmux refuses a larger popup ("width too
-  large", measured on 3.8 and 3.5a). The list in it scrolls.
-- The state column is always as wide as `needs-approval`, the widest state,
-  even when no row shows it. The list reads its rows again while it is
-  open, but the popup can't grow. Until 2026-11-27 the column fit only the
-  states shown when the popup opened, so a pane whose agent then sent a
-  hangman request showed `needs-appro`, and every row's `●` went past the
-  popup's edge.
-- The program reaches `display-popup` as separate words (`bin/pigeon panes
-  --client CLIENT`), so no shell reads them. The default shell, which reads
-  a popup's command string, may be one that quotes differently.
+  `display-popup -c CLIENT -E -T ' pigeon '`, sized to fit a line for each row,
+  the header, a blank line, the footer and the border. Both sizes are capped at
+  the client's, because tmux refuses a larger popup ("width too large", measured
+  on 3.8 and 3.5a). The list in it scrolls.
+- The state column is always as wide as `needs-approval`, the widest state, even
+  when no row shows it. The list reads its rows again while it is open, but the
+  popup can't grow. Until 2026-11-27 the column fit only the states shown when
+  the popup opened, so a pane whose agent then sent a hangman request showed
+  `needs-appro`, and every row's `●` went past the popup's edge.
+- The program reaches `display-popup` as separate words
+  (`bin/pigeon panes --client CLIENT`), so no shell reads them. The default
+  shell, which reads a popup's command string, may be one that quotes
+  differently.
 - `bind_key` in `pigeon.tmux` binds both keys. When a key changes, it unbinds
   the old one, but only if that binding is still Pigeon's.
 
@@ -661,174 +658,172 @@ run-shell -b '#{q:@pigeon-root}/bin/pigeon panes --popup #{q:client_name}'
 
 Each is measured before anything is built on it.
 
-| # | Premise | Blocks | Result |
-|---|---|---|---|
-| V1 | `AskUserQuestion` and `ExitPlanMode` fire `PreToolUse`, and `PostToolUse` fires once you answer | Claude Code | **Holds** (Claude Code 2.1.332, 2026-11-25, a logging hook in a scratch session). Both also fire `PermissionRequest`; see *Claude Code* |
-| V2 | Events from a non-interactive child agent in the same pane can be told apart from the pane's own agent | Claude Code | **Holds** (2.1.332). All three signals tell them apart; see below. Pigeon uses the process check. It holds for Pi 1.6.0 too: a live `pi -p` child had three events dropped |
-| V3 | OpenCode plugin code runs in a process that has the pane's `TMUX_PANE` | OpenCode | **Only the TUI part does** (OpenCode 2.0.18, 2026-11-25). Server plugins run in a service that every TUI shares, which keeps its starter's `TMUX_PANE`; see *OpenCode* for the events, the loading and the cross-talk |
-| V4 | Setting a user option from a hook redraws the status line at once | Tab coloring | **Holds** (tmux 3.8, 2026-11-25). With `status-interval 0`, a `tmux set-option` from outside any client redrew an attached client's status line, and so did unsetting it |
-| V5 | For `session-window-changed`, `client-session-changed` and `client-attached`, a hook runs in the context of the window now being viewed | Tab coloring | **Holds** (tmux 3.8, 2026-11-25), with a catch. `set-option -w` with no target, run from each hook, hit only the window then viewed. But `session-window-changed` also fires on a `select-window` while no client is attached, so the visit hook checks `#{window_active_clients}` |
-| V6 | The detached push survives the hook process exiting, in all three harnesses | Pushes | **Holds for Claude Code** (2.1.332, 2026-11-25). With `NTFY_DELAY=15` and pushes going to a local capture server, Claude was back at its prompt 0.3 s after `Stop`, and the push arrived 14.9 s after it. **Holds for Pi** 1.6.0: the done push arrived 5 s after `agent_settled`, its settle delay. **Holds for OpenCode** 2.0.18: an edit permission's push and a done push arrived after their 3 s delay, sent by deliveries the TUI plugin's calls started |
-| V7 | Pigeon's synchronous part stays under 50 ms | Claude Code, macOS | **Holds on Linux at p95** (2026-11-25); the worst of 300 transitions touched it. Not yet measured on macOS. See below |
-| V8 | A `Stop` can tell a turn that waits on a Bash call moved to the background from one that is over | The background fix | **Only with a record** (Claude Code 2.1.332, 2026-11-26). The `Stop` lists running tasks alike for both; only the move's `PostToolUse` says it timed out. See below |
-| V9 | A hangman client the agent's Bash tool runs has the agent's `TMUX_PANE`, and descends from the process that owns the pane's terminal | hangman | **Holds** (Claude Code 2.1.332, 2026-11-26): the client had no terminal, under the tool's `bash`, which had none, under `claude`, which owned the pane's tty as its foreground group. See below |
-| V10 | A command run in a popup can tell which client shows the popup | The panes list | **Doesn't hold** (tmux 3.8 and 3.5a, 2026-11-26). A popup's environment has `TMUX` but no `TMUX_PANE`. With two clients attached, `display-message -p '#{client_name}'` run in a popup on one client named the other, which had the latest input, and a bare `switch-client` moved that other client. So the key passes `#{client_name}` (see *The panes list*) |
-| V11 | hax tells the terminal its state, in a form a reader of its output can find | hax | **Holds for hax after 0.7.0** (master 059d3ab, 2026-11-27): one OSC 7501 report per change, from fc7a1b9 (2026-11-24) on. hax 0.7.0 sends none. See below |
-| V12 | tmux shows an OSC 7501 report to a format, a hook or the outer terminal | hax | **Doesn't hold** (tmux 3.8, 2026-11-28). Its man page has no OSC 7501, and a tmux client drew everything but the report on its own terminal; the same report wrapped for passthrough, the control, reached it. See below |
-| V13 | `pipe-pane -O` hands a command the pane's raw output as it is drawn | hax | **Holds** (tmux 3.8, 2026-11-27): every report, in order. When the done report was seen, the bytes of the bare prompt that followed it, with no newline, had arrived too |
-| V14 | A pipe-pane command runs with the pane's environment | hax | **Doesn't hold** (tmux 3.8 and 3.5a, 2026-11-28). It ran with the server's startup environment: no `TMUX`, no `TMUX_PANE`, and neither a variable set with `set-environment -g` nor one set for the session. Its process had no terminal, in a group of its own. So the launcher passes the variables |
-| V15 | A pipe whose write end only an exec'd agent holds tells a watcher when the agent exits | hax | **Holds** (bash 5.3.20 and 3.2.57, 2026-11-28). The agent kept the launcher's pid; the watcher, in `exec agent 7> >(watcher)`, saw no EOF while the agent ran, even after a child of the agent exited, and saw it once the agent did |
-| V16 | A hangman client that hax's bash tool runs has hax's `TMUX_PANE`, and descends from the process that owns the pane's terminal | hangman | **Holds** (hax 059d3ab, 2026-11-27): the tool's `bash` had no terminal and a group of its own (hax calls `setsid`), under `hax`, which owned the pane's tty as its foreground group. `pigeon hook hangman wait`, run from the tool with the shell's pid as `HANGMAN_PID`, held the pane |
-| V17 | A pipe-pane command reaches the shell as it was written | hax | **Doesn't hold** (tmux 3.8 and 3.5a, 2026-11-28). tmux runs it through strftime, then expands it as a format: a value written `%H` arrived as the hour on both, and `%%H` as `%H`. With `'%0'` in the command, a pane's id, tmux 3.5a on musl ran nothing at all; glibc passed it through. So the tap command doubles each `%` as well as each `#` |
+| #   | Premise                                                                                                                                 | Blocks             | Result                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| V1  | `AskUserQuestion` and `ExitPlanMode` fire `PreToolUse`, and `PostToolUse` fires once you answer                                         | Claude Code        | **Holds** (Claude Code 2.1.332, 2026-11-25, a logging hook in a scratch session). Both also fire `PermissionRequest`; see _Claude Code_                                                                                                                                                                                                                                                                                                                        |
+| V2  | Events from a non-interactive child agent in the same pane can be told apart from the pane's own agent                                  | Claude Code        | **Holds** (2.1.332). All three signals tell them apart; see below. Pigeon uses the process check. It holds for Pi 1.6.0 too: a live `pi -p` child had three events dropped                                                                                                                                                                                                                                                                                     |
+| V3  | OpenCode plugin code runs in a process that has the pane's `TMUX_PANE`                                                                  | OpenCode           | **Only the TUI part does** (OpenCode 2.0.18, 2026-11-25). Server plugins run in a service that every TUI shares, which keeps its starter's `TMUX_PANE`; see _OpenCode_ for the events, the loading and the cross-talk                                                                                                                                                                                                                                          |
+| V4  | Setting a user option from a hook redraws the status line at once                                                                       | Tab coloring       | **Holds** (tmux 3.8, 2026-11-25). With `status-interval 0`, a `tmux set-option` from outside any client redrew an attached client's status line, and so did unsetting it                                                                                                                                                                                                                                                                                       |
+| V5  | For `session-window-changed`, `client-session-changed` and `client-attached`, a hook runs in the context of the window now being viewed | Tab coloring       | **Holds** (tmux 3.8, 2026-11-25), with a catch. `set-option -w` with no target, run from each hook, hit only the window then viewed. But `session-window-changed` also fires on a `select-window` while no client is attached, so the visit hook checks `#{window_active_clients}`                                                                                                                                                                             |
+| V6  | The detached push survives the hook process exiting, in all three harnesses                                                             | Pushes             | **Holds for Claude Code** (2.1.332, 2026-11-25). With `NTFY_DELAY=15` and pushes going to a local capture server, Claude was back at its prompt 0.3 s after `Stop`, and the push arrived 14.9 s after it. **Holds for Pi** 1.6.0: the done push arrived 5 s after `agent_settled`, its settle delay. **Holds for OpenCode** 2.0.18: an edit permission's push and a done push arrived after their 3 s delay, sent by deliveries the TUI plugin's calls started |
+| V7  | Pigeon's synchronous part stays under 50 ms                                                                                             | Claude Code, macOS | **Holds on Linux at p95** (2026-11-25); the worst of 300 transitions touched it. Not yet measured on macOS. See below                                                                                                                                                                                                                                                                                                                                          |
+| V8  | A `Stop` can tell a turn that waits on a Bash call moved to the background from one that is over                                        | The background fix | **Only with a record** (Claude Code 2.1.332, 2026-11-26). The `Stop` lists running tasks alike for both; only the move's `PostToolUse` says it timed out. See below                                                                                                                                                                                                                                                                                            |
+| V9  | A hangman client the agent's Bash tool runs has the agent's `TMUX_PANE`, and descends from the process that owns the pane's terminal    | hangman            | **Holds** (Claude Code 2.1.332, 2026-11-26): the client had no terminal, under the tool's `bash`, which had none, under `claude`, which owned the pane's tty as its foreground group. See below                                                                                                                                                                                                                                                                |
+| V10 | A command run in a popup can tell which client shows the popup                                                                          | The panes list     | **Doesn't hold** (tmux 3.8 and 3.5a, 2026-11-26). A popup's environment has `TMUX` but no `TMUX_PANE`. With two clients attached, `display-message -p '#{client_name}'` run in a popup on one client named the other, which had the latest input, and a bare `switch-client` moved that other client. So the key passes `#{client_name}` (see _The panes list_)                                                                                                |
+| V11 | hax tells the terminal its state, in a form a reader of its output can find                                                             | hax                | **Holds for hax after 0.7.0** (master 059d3ab, 2026-11-27): one OSC 7501 report per change, from fc7a1b9 (2026-11-24) on. hax 0.7.0 sends none. See below                                                                                                                                                                                                                                                                                                      |
+| V12 | tmux shows an OSC 7501 report to a format, a hook or the outer terminal                                                                 | hax                | **Doesn't hold** (tmux 3.8, 2026-11-28). Its man page has no OSC 7501, and a tmux client drew everything but the report on its own terminal; the same report wrapped for passthrough, the control, reached it. See below                                                                                                                                                                                                                                       |
+| V13 | `pipe-pane -O` hands a command the pane's raw output as it is drawn                                                                     | hax                | **Holds** (tmux 3.8, 2026-11-27): every report, in order. When the done report was seen, the bytes of the bare prompt that followed it, with no newline, had arrived too                                                                                                                                                                                                                                                                                       |
+| V14 | A pipe-pane command runs with the pane's environment                                                                                    | hax                | **Doesn't hold** (tmux 3.8 and 3.5a, 2026-11-28). It ran with the server's startup environment: no `TMUX`, no `TMUX_PANE`, and neither a variable set with `set-environment -g` nor one set for the session. Its process had no terminal, in a group of its own. So the launcher passes the variables                                                                                                                                                          |
+| V15 | A pipe whose write end only an exec'd agent holds tells a watcher when the agent exits                                                  | hax                | **Holds** (bash 5.3.20 and 3.2.57, 2026-11-28). The agent kept the launcher's pid; the watcher, in `exec agent 7> >(watcher)`, saw no EOF while the agent ran, even after a child of the agent exited, and saw it once the agent did                                                                                                                                                                                                                           |
+| V16 | A hangman client that hax's bash tool runs has hax's `TMUX_PANE`, and descends from the process that owns the pane's terminal           | hangman            | **Holds** (hax 059d3ab, 2026-11-27): the tool's `bash` had no terminal and a group of its own (hax calls `setsid`), under `hax`, which owned the pane's tty as its foreground group. `pigeon hook hangman wait`, run from the tool with the shell's pid as `HANGMAN_PID`, held the pane                                                                                                                                                                        |
+| V17 | A pipe-pane command reaches the shell as it was written                                                                                 | hax                | **Doesn't hold** (tmux 3.8 and 3.5a, 2026-11-28). tmux runs it through strftime, then expands it as a format: a value written `%H` arrived as the hour on both, and `%%H` as `%H`. With `'%0'` in the command, a pane's id, tmux 3.5a on musl ran nothing at all; glibc passed it through. So the tap command doubles each `%` as well as each `#`                                                                                                             |
 
 **V11 and V13, measured** on a private tmux server: hax master, built from
-source, with its mock provider, and `pipe-pane -O` writing the pane's output
-to a file. A turn of about 1 KB of Markdown and a turn with a bash call:
+source, with its mock provider, and `pipe-pane -O` writing the pane's output to
+a file. A turn of about 1 KB of Markdown and a turn with a bash call:
 
-| Report | Offset | When |
-|---|---|---|
-| `idle` | 123 | startup |
-| `working` | 585 | the prompt sent |
-| `done` | 10468 | 9,853 bytes later: the answer, drawn |
-| `idle` | 10583 | the first key typed after it |
-| `working`, `done` | 11076, 12191 | the second turn |
-| `idle`, `clear` | 12306, 12363 | Ctrl-D: a key, then the exit |
+| Report            | Offset       | When                                 |
+| ----------------- | ------------ | ------------------------------------ |
+| `idle`            | 123          | startup                              |
+| `working`         | 585          | the prompt sent                      |
+| `done`            | 10468        | 9,853 bytes later: the answer, drawn |
+| `idle`            | 10583        | the first key typed after it         |
+| `working`, `done` | 11076, 12191 | the second turn                      |
+| `idle`, `clear`   | 12306, 12363 | Ctrl-D: a key, then the exit         |
 
-hax ends each report with ST (`ESC \`), and its interface around it is
-escape sequences too: `ESC[2m ⠋ working... ESC[0m` draws the spinner, and the
-prompt follows the done report as `ESC[38;5;173m ESC[1m ❯`. The same capture
-showed what V16 rests on, and that a model can forge a report: a mock answer
-with `ESC]7501;state=blocked:app=hax BEL` in its text reached the pane's
-output byte for byte, while the screen showed only the text around it. Tool
-output goes through hax's sanitizer (`ctrl_strip`); the model's text doesn't.
+hax ends each report with ST (`ESC \`), and its interface around it is escape
+sequences too: `ESC[2m ⠋ working... ESC[0m` draws the spinner, and the prompt
+follows the done report as `ESC[38;5;173m ESC[1m ❯`. The same capture showed
+what V16 rests on, and that a model can forge a report: a mock answer with
+`ESC]7501;state=blocked:app=hax BEL` in its text reached the pane's output byte
+for byte, while the screen showed only the text around it. Tool output goes
+through hax's sanitizer (`ctrl_strip`); the model's text doesn't.
 
 **V12, measured.** An inner tmux server's pane printed a plain report and a
 marker, then the report wrapped for passthrough (`ESC Ptmux; ... ESC \`, with
-`allow-passthrough on`) and a second marker. An outer server's pane ran a
-client attached to the inner server, and `pipe-pane -O` on both panes
-recorded the bytes. The inner pane's output had both reports. What the client
-drew on the outer pane had both markers and the wrapped report, and not the
-plain one.
+`allow-passthrough on`) and a second marker. An outer server's pane ran a client
+attached to the inner server, and `pipe-pane -O` on both panes recorded the
+bytes. The inner pane's output had both reports. What the client drew on the
+outer pane had both markers and the wrapped report, and not the plain one.
 
 **V9, measured** end to end, in a private tmux server: a Haiku session ran
 `hangman run`, from a hangman build with the `notify` setting, against a fake
 broker, with a 5 s Bash timeout and pushes going to a local capture server.
 While the request was pending, `ps` gave:
 
-| Process | tty | pgid, tpgid |
-|---|---|---|
-| `hangman` (the client) | none | its own, -1 |
-| `bash` (the Bash tool's shell) | none | its own, -1 |
-| `claude` | the pane's | equal: the foreground group |
+| Process                        | tty        | pgid, tpgid                 |
+| ------------------------------ | ---------- | --------------------------- |
+| `hangman` (the client)         | none       | its own, -1                 |
+| `bash` (the Bash tool's shell) | none       | its own, -1                 |
+| `claude`                       | the pane's | equal: the foreground group |
 
-The pane went magenta 1 s after the prompt, and the needs-approval push came
-3 s after that. At the 5 s timeout `PostToolUse` recorded the moved task, and
-the agent's `Stop` was no transition: the pane stayed magenta and no done push
-went out. Approving released the hold within 120 ms. Claude Code woke the
-agent with the task's notification, and the pane went done, with one done
-push. A real client drew the tab black on magenta (`ESC[30m ESC[45m`).
+The pane went magenta 1 s after the prompt, and the needs-approval push came 3 s
+after that. At the 5 s timeout `PostToolUse` recorded the moved task, and the
+agent's `Stop` was no transition: the pane stayed magenta and no done push went
+out. Approving released the hold within 120 ms. Claude Code woke the agent with
+the task's notification, and the pane went done, with one done push. A real
+client drew the tab black on magenta (`ESC[30m ESC[45m`).
 
-**V8, measured** in a Haiku session in a private tmux server, with only a
-hook that logged each raw payload (`--setting-sources local`). The fixtures
+**V8, measured** in a Haiku session in a private tmux server, with only a hook
+that logged each raw payload (`--setting-sources local`). The fixtures
 `post-tool-use-bash-moved`, `stop-bash-moved-running`,
 `user-prompt-submit-task-notification`, `post-tool-use-bash-background` and
 `stop-bash-background-running` are from it.
 
-| | Bash `timeout` 5000, a 20 s command | `run_in_background: true`, a 20 s command |
-|---|---|---|
-| `PostToolUse` | `backgroundTaskId`, `timedOutAfterMs: 5000`, 5 s after `PreToolUse` | `backgroundTaskId` only, at once |
-| The agent ends its turn: `Stop` | `background_tasks`: the task, `type: "shell"`, `status: "running"` | the same |
-| The command ends | `UserPromptSubmit`, its prompt a `<task-notification>` | the same |
-| Then | the agent's turn, and a `Stop` with `background_tasks: []` | the same |
+|                                 | Bash `timeout` 5000, a 20 s command                                 | `run_in_background: true`, a 20 s command |
+| ------------------------------- | ------------------------------------------------------------------- | ----------------------------------------- |
+| `PostToolUse`                   | `backgroundTaskId`, `timedOutAfterMs: 5000`, 5 s after `PreToolUse` | `backgroundTaskId` only, at once          |
+| The agent ends its turn: `Stop` | `background_tasks`: the task, `type: "shell"`, `status: "running"`  | the same                                  |
+| The command ends                | `UserPromptSubmit`, its prompt a `<task-notification>`              | the same                                  |
+| Then                            | the agent's turn, and a `Stop` with `background_tasks: []`          | the same                                  |
 
-A foreground `sleep 30; …` was refused by the harness before `PreToolUse`
-fired, so the probe's commands slept in Python. The `Stop` payload's
-`background_tasks` is built by Claude Code from its task registry with `id`,
-`type`, `status`, `description` and, for a shell task, `command`; nothing in
-it says how the task got to the background.
+A foreground `sleep 30; …` was refused by the harness before `PreToolUse` fired,
+so the probe's commands slept in Python. The `Stop` payload's `background_tasks`
+is built by Claude Code from its task registry with `id`, `type`, `status`,
+`description` and, for a shell task, `command`; nothing in it says how the task
+got to the background.
 
-**V2, measured.** A nested interactive Claude Code ran `claude -p` from its
-Bash tool, both with a hook that logged its environment and the process tree:
+**V2, measured.** A nested interactive Claude Code ran `claude -p` from its Bash
+tool, both with a hook that logged its environment and the process tree:
 
-| | The pane's agent's hook | The child's hook |
-|---|---|---|
-| The hook process | No tty, its own session | No tty, its own session |
+|                                             | The pane's agent's hook                               | The child's hook                                             |
+| ------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------ |
+| The hook process                            | No tty, its own session                               | No tty, its own session                                      |
 | The agent (`CLAUDE_PID`, the hook's parent) | tty = `#{pane_tty}`; pgid = the tty's foreground pgid | No tty (tpgid -1): its Bash tool started it in a new session |
-| `CLAUDE_CODE_ENTRYPOINT` | `cli` | `sdk-cli` (the inherited `cli` overridden) |
-| `TMUX_PANE` | the pane | the same pane |
+| `CLAUDE_CODE_ENTRYPOINT`                    | `cli`                                                 | `sdk-cli` (the inherited `cli` overridden)                   |
+| `TMUX_PANE`                                 | the pane                                              | the same pane                                                |
 
-`CLAUDE_CODE_CHILD_SESSION=1` is set in both, so it tells nothing. Pigeon
-checks the process, which needs nothing harness-specific. Each half of the check
-has its own test: an agent in another terminal's foreground, and a background
-job on the pane's own terminal. In a real session (Haiku, tmux 3.8) the child,
-run with Pigeon's hooks, fired `SessionStart`, `UserPromptSubmit`, `Stop` and
+`CLAUDE_CODE_CHILD_SESSION=1` is set in both, so it tells nothing. Pigeon checks
+the process, which needs nothing harness-specific. Each half of the check has
+its own test: an agent in another terminal's foreground, and a background job on
+the pane's own terminal. In a real session (Haiku, tmux 3.8) the child, run with
+Pigeon's hooks, fired `SessionStart`, `UserPromptSubmit`, `Stop` and
 `SessionEnd` into the pane. Three were dropped by the check; the
 `UserPromptSubmit` repeated `running`, so it was no transition. The pane went
 done only on the parent's own `Stop`.
 
 **V7, measured** on a shared Linux VM (8 cores, load average 2.6), 300 calls
-each, run through `sh -c` as Claude Code runs a hook, timed with
-`date +%s%N` (about 1 ms of the figures):
+each, run through `sh -c` as Claude Code runs a hook, timed with `date +%s%N`
+(about 1 ms of the figures):
 
-| Call | p50 | p95 | Max |
-|---|---|---|---|
-| Hot path: `PostToolUse` while running (no write, no `ps`) | 18.3 ms | 24.0 ms | 68.5 ms |
+| Call                                                                      | p50     | p95     | Max     |
+| ------------------------------------------------------------------------- | ------- | ------- | ------- |
+| Hot path: `PostToolUse` while running (no write, no `ps`)                 | 18.3 ms | 24.0 ms | 68.5 ms |
 | Transition: alternating `Stop` and `UserPromptSubmit` (read, `ps`, write) | 26.2 ms | 32.0 ms | 50.6 ms |
-| A child's `Stop`, dropped after the `ps` check | 19.1 ms | 25.3 ms | 51.4 ms |
-| Floor: `sh -c true` | 3.1 ms | 5.1 ms | 9.4 ms |
+| A child's `Stop`, dropped after the `ps` check                            | 19.1 ms | 25.3 ms | 51.4 ms |
+| Floor: `sh -c true`                                                       | 3.1 ms  | 5.1 ms  | 9.4 ms  |
 
-Per piece: bash starts in 2.1 ms, sourcing the four lib files takes 4.5 ms,
-jq 1.8.2 takes about 4 ms, each tmux call 2.9 ms, `ps` 2.4 ms. The 68.5 ms
-outlier on the hot path was a single call. If macOS's slower process creation
-breaks the budget, the `ps` check is the piece to drop for Claude Code:
+Per piece: bash starts in 2.1 ms, sourcing the four lib files takes 4.5 ms, jq
+1.8.2 takes about 4 ms, each tmux call 2.9 ms, `ps` 2.4 ms. The 68.5 ms outlier
+on the hot path was a single call. If macOS's slower process creation breaks the
+budget, the `ps` check is the piece to drop for Claude Code:
 `CLAUDE_CODE_ENTRYPOINT` tells the child apart at no cost, though it can't see
 an agent in another terminal.
 
 ## Decisions made while building
 
-- **`pigeon run hax` execs hax rather than waiting for it.** A launcher that
-  ran hax as a child would lead the job, so tmux would name the window after
-  it (`bash`, the group leader's name, not `hax`), and Ctrl-Z would stop it
-  with hax. Exec leaves no process of Pigeon's in the job but the lifeline's
-  watcher, which ignores the job's signals.
+- **`pigeon run hax` execs hax rather than waiting for it.** A launcher that ran
+  hax as a child would lead the job, so tmux would name the window after it
+  (`bash`, the group leader's name, not `hax`), and Ctrl-Z would stop it with
+  hax. Exec leaves no process of Pigeon's in the job but the lifeline's watcher,
+  which ignores the job's signals.
 - **The lifeline can outlive hax.** hax opens its own files close-on-exec but
   closes no fd it inherits (no `closefrom` in its source), so its bash tool's
-  commands hold fd 7 too. hax stops their process trees when it exits; a
-  daemon one of them started with `setsid` would keep the lifeline open. The
-  pane's state is still right, from hax's `clear`; the tap stays until the
-  next `pigeon run hax` in the pane replaces it.
+  commands hold fd 7 too. hax stops their process trees when it exits; a daemon
+  one of them started with `setsid` would keep the lifeline open. The pane's
+  state is still right, from hax's `clear`; the tap stays until the next
+  `pigeon run hax` in the pane replaces it.
 - **`pipe-pane -o` guards nothing here.** With a pipe already open it closes
-  that pipe and opens none, tmux's toggle (3.8 and 3.5a). So the launcher
-  reads `#{pane_pipe}` and `@pigeon-tap` before it opens the tap.
-- **The first tap command passed on Arch and ran nothing on Alpine.** It
-  doubled `#` but not `%`, and every launcher test failed under tmux 3.5a
-  with musl, where strftime gives up on the `%0'` of `TMUX_PANE='%0'` (V17).
-  glibc had passed it through. The environment test now puts a `%H` in a
-  value, which glibc expands too, so the rule is red on both.
-- **The watcher's trap was first written for Ctrl-C.** A mutation that
-  removed it stayed green: bash already ignores SIGINT in a process
-  substitution. The test that stops hax with Ctrl-Z and then kills it is the
-  one that goes red, because SIGTSTP is the signal the trap must ignore.
+  that pipe and opens none, tmux's toggle (3.8 and 3.5a). So the launcher reads
+  `#{pane_pipe}` and `@pigeon-tap` before it opens the tap.
+- **The first tap command passed on Arch and ran nothing on Alpine.** It doubled
+  `#` but not `%`, and every launcher test failed under tmux 3.5a with musl,
+  where strftime gives up on the `%0'` of `TMUX_PANE='%0'` (V17). glibc had
+  passed it through. The environment test now puts a `%H` in a value, which
+  glibc expands too, so the rule is red on both.
+- **The watcher's trap was first written for Ctrl-C.** A mutation that removed
+  it stayed green: bash already ignores SIGINT in a process substitution. The
+  test that stops hax with Ctrl-Z and then kills it is the one that goes red,
+  because SIGTSTP is the signal the trap must ignore.
 - **The first cut of the tap died at its first report.** It called
   `pigeon_transition hax off` with no text, and `set -u` stops on the unset
-  `$3`. The end-to-end run with hax found it before any test did; the tap
-  now passes an empty text, and each of its paths to off has a test.
+  `$3`. The end-to-end run with hax found it before any test did; the tap now
+  passes an empty text, and each of its paths to off has a test.
 - **The Arch package is `bats`**, not `bash-bats` (`pacman -Ss bats`,
   2026-11-25: `extra/bats 1.14.0-1`). Homebrew's is `bats-core`.
 - **The spec stays out of the repo**, as hangman's does. This document is the
   as-built design.
 - **`display-message -t %N` succeeds for a pane that doesn't exist** (tmux 3.8):
-  exit 0, with the format expanded as if there were no pane. Only commands
-  that need the pane, such as `set-option -p`, fail. So `pigeon state` checks
-  the `#{pane_id}` in its reply.
+  exit 0, with the format expanded as if there were no pane. Only commands that
+  need the pane, such as `set-option -p`, fail. So `pigeon state` checks the
+  `#{pane_id}` in its reply.
 - **tmux ends a command at an argument that ends with `;`**, and drops the `;`:
   `set-option @w 'ends with;'` stored `ends with`. `\;` stores `;`.
   `pigeon_tmux_value` escapes a trailing `;` in free text.
 - **tmux 3.5a prints a control character as an octal escape** in
   `display-message` output (`\037` as four characters); 3.8 prints it raw. The
-  first cut split replies on `\037`, so under 3.5a every pane looked missing
-  and 29 of 55 tests failed. Replies now use `|`, with the free-text field
-  last.
+  first cut split replies on `\037`, so under 3.5a every pane looked missing and
+  29 of 55 tests failed. Replies now use `|`, with the free-text field last.
 - **A tmux client with `TMUX` set is treated as UTF-8 whatever the locale**, on
   3.5a and 3.8. With `TMUX` unset and no UTF-8 locale, each non-ASCII character
   prints as `_`. Pigeon's event path always has `TMUX`, so it needs no `-u`;
@@ -840,47 +835,47 @@ an agent in another terminal.
 - **The visit hooks unset `@pigeon-attn`** rather than set it to 0. The formats
   read both the same way, and a window you never needed to look at gets no
   option.
-- **`tmux kill-server` returns before the server's process exits.** A test
-  that killed its server and started another under the same name failed 136
-  of 200 times in a tight loop; waiting for the old process to exit, 0 of 200.
-  `kill_test_server` waits. tmux 3.8 also leaves the socket file behind, so
-  the test teardown removes it.
-- **The oldest tmux the suite has passed on is 3.5a** (Alpine, in the
-  `bash:3.2` image), with bash 3.2.57.
-- **SessionStart clears whatever it finds**, as the spec has it, including
-  after a compaction. An auto-compaction mid-run removes the running marker
-  until the next tool call sets it again.
+- **`tmux kill-server` returns before the server's process exits.** A test that
+  killed its server and started another under the same name failed 136 of 200
+  times in a tight loop; waiting for the old process to exit, 0 of 200.
+  `kill_test_server` waits. tmux 3.8 also leaves the socket file behind, so the
+  test teardown removes it.
+- **The oldest tmux the suite has passed on is 3.5a** (Alpine, in the `bash:3.2`
+  image), with bash 3.2.57.
+- **SessionStart clears whatever it finds**, as the spec has it, including after
+  a compaction. An auto-compaction mid-run removes the running marker until the
+  next tool call sets it again.
 - **The test payloads are recorded**, from Claude Code 2.1.332, with paths and
-  ids replaced. `StopFailure` and the two MCP elicitations can't be triggered
-  on demand, so those three are built from the schema in 2.1.332's own source
+  ids replaced. `StopFailure` and the two MCP elicitations can't be triggered on
+  demand, so those three are built from the schema in 2.1.332's own source
   (`hook_event_name`, `error`, `error_details`, `last_assistant_message` for
   `StopFailure`) and named `constructed-*`.
 - **The first config parser read `config.example` wrong, and dangerously.** It
   trimmed the spaces after `=` before looking for a comment, so
   `NTFY_TOPIC=                   # required to send; ...` gave the topic
-  `# required to send; on ntfy.sh, make it hard to guess`. A user who copied
-  the example and set nothing would have pushed to a public topic named after
-  the comment. The test that parses `config.example` caught it, and the rule
-  now follows the shell's.
+  `# required to send; on ntfy.sh, make it hard to guess`. A user who copied the
+  example and set nothing would have pushed to a public topic named after the
+  comment. The test that parses `config.example` caught it, and the rule now
+  follows the shell's.
 - **`\r` is whitespace to `[[:space:]]`,** so a CRLF config needs no special
   case: the trims remove it. An explicit strip was dead code, as the mutation
   check showed.
 - **A tmux window started from outside tmux with no `-c` starts in the calling
   client's directory**, not the session's. The test helpers pass `-c`.
 - **The stub sleep's FIFO first hung the mutation check.** A FIFO write blocks
-  until a reader opens the FIFO, so when a mutation killed the stub, the
-  test's release blocked forever and the run hit its 600 s timeout. Both ends
-  now open the FIFO read-write, which never blocks, and each waits for a marker
-  from the other; the runner reports a hang and carries on.
-- **OpenCode's live checks used a private server** (`opencode --standalone`)
-  and a private `XDG_CONFIG_HOME`, so they touched neither the shared service
-  nor the user's config. The second TUI attached to that private server with
-  its password, read from the server's environment by a launcher, so it never
+  until a reader opens the FIFO, so when a mutation killed the stub, the test's
+  release blocked forever and the run hit its 600 s timeout. Both ends now open
+  the FIFO read-write, which never blocks, and each waits for a marker from the
+  other; the runner reports a hang and carries on.
+- **OpenCode's live checks used a private server** (`opencode --standalone`) and
+  a private `XDG_CONFIG_HOME`, so they touched neither the shared service nor
+  the user's config. The second TUI attached to that private server with its
+  password, read from the server's environment by a launcher, so it never
   reached a command line.
 - **A second TUI's colors prove the filter only because the probe proved the
   cross-talk first.** On its own, "the other pane stayed off" could mean its
-  plugin never loaded; the probe showed both TUIs receive both sessions'
-  events, and the second pane colored for its own run.
+  plugin never loaded; the probe showed both TUIs receive both sessions' events,
+  and the second pane colored for its own run.
 - **`ln -sfn`, not `ln -sf`:** replacing a link to a directory without `-n`
   follows it, and makes a stray link inside the checkout's
   `integrations/opencode/`. The install test checks for it, and the mutation
@@ -888,80 +883,79 @@ an agent in another terminal.
 - **The first install bug was caught by trying it on a scratch file:** the
   placeholder `@PIGEON@` in `@PIGEON@ hook claude` was replaced by the whole
   command, which gave `… hook claude hook claude`. Nothing then counted as
-  Pigeon's, so a second install doubled every entry and uninstall removed
-  none. `install_claude.bats` would have caught it too; the round trip and
-  the idempotence tests fail on it.
-- **Moving off tmux-agent-indicator needs its harness hooks removed first.**
-  The spec's order (2026-11-25) runs the plugin's `reset_all.sh` first and
-  removes its Claude Code hooks last. In between, one of those hooks fired
-  and set the plugin's `TMUX_AGENT_*` variables again: they said `running`,
-  which only its `UserPromptSubmit` entry sets. They had to be unset by hand.
-  The order that leaves nothing behind: remove the harness hooks, then the
-  plugin's tmux hooks, then run `reset_all.sh`, then delete the plugin.
+  Pigeon's, so a second install doubled every entry and uninstall removed none.
+  `install_claude.bats` would have caught it too; the round trip and the
+  idempotence tests fail on it.
+- **Moving off tmux-agent-indicator needs its harness hooks removed first.** The
+  spec's order (2026-11-25) runs the plugin's `reset_all.sh` first and removes
+  its Claude Code hooks last. In between, one of those hooks fired and set the
+  plugin's `TMUX_AGENT_*` variables again: they said `running`, which only its
+  `UserPromptSubmit` entry sets. They had to be unset by hand. The order that
+  leaves nothing behind: remove the harness hooks, then the plugin's tmux hooks,
+  then run `reset_all.sh`, then delete the plugin.
 - **`reset_all.sh` also unsets window colors you chose yourself.** In each
   window where it saved no original, it unsets the window's own
   `window-status-style`, `window-status-current-style` and
-  `pane-active-border-style`, so a color picked with `prefix m` is lost.
-  Check `tmux show-options -w -t <window>` before you run it.
-- **Claude Code 2.1.332 applies a change to its hooks without a restart.**
-  Two sessions that were running when `pigeon install claude` replaced
+  `pane-active-border-style`, so a color picked with `prefix m` is lost. Check
+  `tmux show-options -w -t <window>` before you run it.
+- **Claude Code 2.1.332 applies a change to its hooks without a restart.** Two
+  sessions that were running when `pigeon install claude` replaced
   tmux-agent-indicator's hooks reported to Pigeon from their next event.
-- **TPM installs Pigeon from a local path** (measured 2026-11-26, TPM
-  e261deb). Its install tries a plain `git clone` of the `@plugin` value
-  before GitHub, so a path works, and it names the clone after the value's
-  last part: `pigeon`. It clones with `--single-branch`, which takes whichever
-  branch the source has checked out, unless the value ends in `#branch`; so
-  a line that names a working copy ends in `#main`. TPM runs each plugin's
-  `*.tmux` with its output thrown away, so a `pigeon.tmux` that fails says
-  nothing, and `pigeon status` is the check. If the local clone fails, TPM
-  retries `https://git::@github.com/<value>`, which would send the local path
-  to GitHub. Those checks allowed git local paths only
-  (`GIT_ALLOW_PROTOCOL=file`).
-- **A `:` in the pattern of tmux's `s///` format modifier breaks it** (tmux
-  3.8, 2026-11-26). On a private server, `set-option -F @h '#{s/ 123:[A-Za-z0-9]*//:@h}'`
-  on ` 123:K7QX 1234:ABCD 12:ZZ99` left `@h` empty: the whole format expanded to
+- **TPM installs Pigeon from a local path** (measured 2026-11-26, TPM e261deb).
+  Its install tries a plain `git clone` of the `@plugin` value before GitHub, so
+  a path works, and it names the clone after the value's last part: `pigeon`. It
+  clones with `--single-branch`, which takes whichever branch the source has
+  checked out, unless the value ends in `#branch`; so a line that names a
+  working copy ends in `#main`. TPM runs each plugin's `*.tmux` with its output
+  thrown away, so a `pigeon.tmux` that fails says nothing, and `pigeon status`
+  is the check. If the local clone fails, TPM retries
+  `https://git::@github.com/<value>`, which would send the local path to GitHub.
+  Those checks allowed git local paths only (`GIT_ALLOW_PROTOCOL=file`).
+- **A `:` in the pattern of tmux's `s///` format modifier breaks it** (tmux 3.8,
+  2026-11-26). On a private server,
+  `set-option -F @h '#{s/ 123:[A-Za-z0-9]*//:@h}'` on
+  ` 123:K7QX 1234:ABCD 12:ZZ99` left `@h` empty: the whole format expanded to
   nothing. With `-` as the separator, the same removal took ` 123-K7QX` alone
-  and left ` 1234-ABCD` and ` 12-ZZ99`, so a hold's entries are ` PID-CODE`.
-  The `-` that ends the pid is what keeps the removal of 12 off 123.
-- **The hold's counter counts requests, not changes.** Bumped on an end too,
-  a pane whose first request was approved while a second still waited would
-  cancel the second's push as well as the first's. Bumped only on a wait, the
-  last request's delivery sends for every request still held, and one that
-  ended in the delay sends nothing because the hold is empty.
+  and left ` 1234-ABCD` and ` 12-ZZ99`, so a hold's entries are ` PID-CODE`. The
+  `-` that ends the pid is what keeps the removal of 12 off 123.
+- **The hold's counter counts requests, not changes.** Bumped on an end too, a
+  pane whose first request was approved while a second still waited would cancel
+  the second's push as well as the first's. Bumped only on a wait, the last
+  request's delivery sends for every request still held, and one that ended in
+  the delay sends nothing because the hold is empty.
 - **An end removes only its own entry**; dead clients' entries go at the next
   wait or transition. That keeps an end to a read and a write, and lets a test
   pin that an end can't touch another client's entry.
 - **tmux 3.5a prints the newline in a `-F` format as `_`** (Alpine's 3.5a,
-  2026-11-26). A three-line `list-panes` format came out as one line per
-  pane. A newline in an option's value came through raw on 3.5a and 3.8.
-  So the panes list reads three `list-panes`, one per free-text field.
+  2026-11-26). A three-line `list-panes` format came out as one line per pane. A
+  newline in an option's value came through raw on 3.5a and 3.8. So the panes
+  list reads three `list-panes`, one per free-text field.
 - **`display-message -c CLIENT` expands `#{pane_id}` for its target pane, not
-  for CLIENT.** A test helper first read a client's pane that way, and two
-  tests failed on a client that had not moved. `list-clients -F '#{pane_id}'`
-  gives each client's own pane. `#{client_width}` does come from CLIENT,
-  which is how `--popup` reads the client's size.
-- **Clients of one session share its current window.** In the first
-  `--client` test, the pane was in the session the other client viewed, so
-  moving one client moved both. The pane now sits in a third session.
-- **The first popup-size test passed without the cap.** Its waits made a
-  popup 111 wide, which fits a 120-wide client, so removing the cap left it
-  green. The mutation check showed this. The waits are now 93 characters,
-  for a popup 145 wide.
-- **A SIGTERM sent right after `cmd &` can be lost in a bats test.** The
-  first dead-client test for the panes list killed a `sleep` right after
-  starting it, then waited for it. In 2 of about 27 runs the `sleep` lived
-  on, and the test hung at 0% CPU in `wait`. bats sets an EXIT trap, so the
-  test's shell catches SIGTERM, and a child it forks keeps that handler until
-  it execs: the stuck `sleep` ignored only SIGINT and SIGQUIT, while its
-  parent caught SIGTERM. In plain bash 5.3, 49 of 3000 children survived such
-  a kill with an EXIT trap set, and 0 of 3000 without. The test's client now
-  exits on its own.
-- **Two tests left a `sleep 100000` running after every run**, until
-  2026-11-26: a child-agent test in `hook_claude.bats` and a hangman test in
+  for CLIENT.** A test helper first read a client's pane that way, and two tests
+  failed on a client that had not moved. `list-clients -F '#{pane_id}'` gives
+  each client's own pane. `#{client_width}` does come from CLIENT, which is how
+  `--popup` reads the client's size.
+- **Clients of one session share its current window.** In the first `--client`
+  test, the pane was in the session the other client viewed, so moving one
+  client moved both. The pane now sits in a third session.
+- **The first popup-size test passed without the cap.** Its waits made a popup
+  111 wide, which fits a 120-wide client, so removing the cap left it green. The
+  mutation check showed this. The waits are now 93 characters, for a popup 145
+  wide.
+- **A SIGTERM sent right after `cmd &` can be lost in a bats test.** The first
+  dead-client test for the panes list killed a `sleep` right after starting it,
+  then waited for it. In 2 of about 27 runs the `sleep` lived on, and the test
+  hung at 0% CPU in `wait`. bats sets an EXIT trap, so the test's shell catches
+  SIGTERM, and a child it forks keeps that handler until it execs: the stuck
+  `sleep` ignored only SIGINT and SIGQUIT, while its parent caught SIGTERM. In
+  plain bash 5.3, 49 of 3000 children survived such a kill with an EXIT trap
+  set, and 0 of 3000 without. The test's client now exits on its own.
+- **Two tests left a `sleep 100000` running after every run**, until 2026-11-26:
+  a child-agent test in `hook_claude.bats` and a hangman test in
   `hook_hangman.bats`, which each start a background job in a pane with
-  `set -m`. The job's session is the pane's, but its process group is its
-  own, and killing the server hangs up only the terminal's foreground
-  group. Measured in a private server: the job outlived `kill-server`,
-  reparented to init, and `pkill -KILL -s <pane pid>` before it ended the
-  job. The test teardown now does that for every pane. After a full run, no
-  process was left in the checkout, where there had been two.
+  `set -m`. The job's session is the pane's, but its process group is its own,
+  and killing the server hangs up only the terminal's foreground group. Measured
+  in a private server: the job outlived `kill-server`, reparented to init, and
+  `pkill -KILL -s <pane pid>` before it ended the job. The test teardown now
+  does that for every pane. After a full run, no process was left in the
+  checkout, where there had been two.
