@@ -1,14 +1,37 @@
 # Pigeon
 
+## Front Matter
+
+Pigeon is a tmux plugin for people who run AI agents in multiple tmux windows
+and want visual feedback on each agent's status (running, done, waiting on a
+decision). When an agent changes to a new state, Pigeon will notice and change
+the colour of the corresponding tmux tab.
+
+![Pigeon tab colours](docs/pigeon1.png)
+
+In addition, Pigeon will give you a little heads-up display of all running
+agents, their status, and which ones you haven't checked on since they last
+changed state. It's a very convenient view to decide what needs your attention
+next.
+
+![Pigeon HUD](docs/pigeon2.png)
+
+Lastly, Pigeon provides an "AFK mode" that can be toggled (automatically or
+manually) within tmux. If in AFK mode, Pigeon will send a push notification to
+your phone when an agent changes state. It currently uses
+[ntfy.sh](https://ntfy.sh) for this, but other message adapters could be added.
+
+## Introduction
+
 Pigeon tells you when an AI agent running in tmux changes state. When an agent
 needs input or finishes, its window's tab turns yellow (needs-input) or red
 (done), and stays that way until you visit the window. While the agent works,
 the tab shows a small marker. When an agent's command waits for you to approve
 it in [hangman](#hangman), the tab turns magenta (needs-approval). When you are
-away from the keyboard, Pigeon also pushes a notification to your phone
-through [ntfy](https://ntfy.sh). `<prefix> P` opens a [list of your
-agents](#the-panes-list) and their states, and Enter takes you to the one you
-pick.
+away from the keyboard, Pigeon also pushes a notification to your phone through
+[ntfy](https://ntfy.sh). `<prefix> P` opens a
+[list of your agents](#the-panes-list) and their states, and Enter takes you to
+the one you pick.
 
 It supports Claude Code, Pi, OpenCode and
 [hax](https://github.com/OleksandrChekhovskyi/hax), and
@@ -32,30 +55,32 @@ clone for you.
 
    Without TPM, clone it yourself
    (`git clone https://github.com/jvinet/pigeon`), and load the clone with one
-   line in `~/.tmux.conf` instead. Running it again, as `tmux source-file`
-   does, is safe:
+   line in `~/.tmux.conf` instead. Running it again, as `tmux source-file` does,
+   is safe:
 
    ```tmux
    run-shell '/path/to/pigeon/pigeon.tmux'
    ```
+
 2. **PATH.** Link `bin/pigeon` onto your PATH. It finds its clone through the
    link:
 
    ```sh
    ln -s ~/.tmux/plugins/pigeon/bin/pigeon ~/.local/bin/pigeon
    ```
-3. **Harnesses.** `pigeon install all` wires Claude Code, Pi and OpenCode to
-   the same clone, and prints the alias that starts hax through Pigeon. Each
+
+3. **Harnesses.** `pigeon install all` wires Claude Code, Pi and OpenCode to the
+   same clone, and prints the alias that starts hax through Pigeon. Each
    harness's section below says what it changes.
 4. **hangman.** If your agents send commands through hangman, add its notify
    line to hangman's `client.toml`; see [hangman](#hangman).
 5. **Check.** `pigeon status` says whether tmux, each harness and hangman run
    this clone.
 
-`<prefix> U` updates the clone with a `git pull`. Run `pigeon install all`
-again afterwards, so the harnesses get any hook the update added. Pi and
-OpenCode load their plugin's new code when they next start (for OpenCode's
-service, `opencode service restart`).
+`<prefix> U` updates the clone with a `git pull`. Run `pigeon install all` again
+afterwards, so the harnesses get any hook the update added. Pi and OpenCode load
+their plugin's new code when they next start (for OpenCode's service,
+`opencode service restart`).
 
 Before you take Pigeon out of TPM's list, run `pigeon uninstall all`. TPM's
 clean (`<prefix> M-u`) deletes the clone, and the harnesses would be left
@@ -64,16 +89,16 @@ running a `bin/pigeon` that is gone.
 **If you work on Pigeon,** point TPM at your working copy instead:
 `set -g @plugin '/path/to/pigeon#main'`. TPM clones a local path as it does a
 GitHub one, and `#main` makes it clone `main`, not whichever branch the working
-copy has checked out. Your agents then run its committed `main`: an edit
-reaches them only once you commit it and press `<prefix> U`. Ask the installed
-`pigeon` for its status: the working copy's `bin/pigeon status` reports that
-tmux loaded another checkout.
+copy has checked out. Your agents then run its committed `main`: an edit reaches
+them only once you commit it and press `<prefix> U`. Ask the installed `pigeon`
+for its status: the working copy's `bin/pigeon status` reports that tmux loaded
+another checkout.
 
 ## tmux
 
-Once Pigeon is loaded (see [Install](#install)), reference its formats from
-your own. Each `#{E:...}` expands the option as a format, and expands to
-nothing when Pigeon isn't loaded:
+Once Pigeon is loaded (see [Install](#install)), reference its formats from your
+own. Each `#{E:...}` expands the option as a format, and expands to nothing when
+Pigeon isn't loaded:
 
 ```tmux
 set -g status-left '#[fg=#009ddc] #S #{E:@pigeon-fmt-afk}#[fg=#d9d8d8]'
@@ -81,43 +106,43 @@ setw -g window-status-current-format '#I:#W#{E:@pigeon-fmt-running}#[default]'
 setw -g window-status-format '#{E:@pigeon-fmt-tab}#I:#W#{E:@pigeon-fmt-running}#[default]'
 ```
 
-| Reference | Put it in | Expands to |
-|---|---|---|
-| `#{E:@pigeon-fmt-tab}` | `window-status-format`, before the text | The needs-input, needs-approval or done style, from the moment an agent in the window needs input, waits on hangman or finishes while no client views it, until a client does |
-| `#{E:@pigeon-fmt-running}` | Both window-status formats | The running marker, while an agent in the window works |
-| `#{E:@pigeon-fmt-afk}` | `status-left` | The AFK indicator, while manual AFK is on |
+| Reference                  | Put it in                               | Expands to                                                                                                                                                                    |
+| -------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `#{E:@pigeon-fmt-tab}`     | `window-status-format`, before the text | The needs-input, needs-approval or done style, from the moment an agent in the window needs input, waits on hangman or finishes while no client views it, until a client does |
+| `#{E:@pigeon-fmt-running}` | Both window-status formats              | The running marker, while an agent in the window works                                                                                                                        |
+| `#{E:@pigeon-fmt-afk}`     | `status-left`                           | The AFK indicator, while manual AFK is on                                                                                                                                     |
 
 - **Several agents in one window:** needs-input beats needs-approval, which
   beats done, which beats running. A tab that shows a color shows no marker.
 - **A change you watch colors nothing.** If a client is viewing the window when
   the agent needs input or finishes, the tab stays as it is.
-- **AFK Mode:** `<prefix> BSpace` turns manual AFK on and off for the whole
-  tmux server, and `#{E:@pigeon-fmt-afk}` shows it in every session.
+- **AFK Mode:** `<prefix> BSpace` turns manual AFK on and off for the whole tmux
+  server, and `#{E:@pigeon-fmt-afk}` shows it in every session.
 - **The panes list:** `<prefix> P` opens a popup that lists every agent; see
   [The panes list](#the-panes-list).
 
-Pigeon never changes your own options. It sets only its own `@pigeon-*`
-options, so a window color you picked with your own bindings survives. The look
-options take effect at the next redraw, and you can set them before or after
-the line that loads Pigeon:
+Pigeon never changes your own options. It sets only its own `@pigeon-*` options,
+so a window color you picked with your own bindings survives. The look options
+take effect at the next redraw, and you can set them before or after the line
+that loads Pigeon:
 
-| Option | Default |
-|---|---|
-| `@pigeon-needs-input-style` | `bg=yellow,fg=black` |
-| `@pigeon-needs-approval-style` | `bg=magenta,fg=black` |
-| `@pigeon-done-style` | `bg=red,fg=black` |
-| `@pigeon-running-style` | `bg=green,fg=black` (only the [panes list](#the-panes-list) uses it: a running tab shows the marker) |
-| `@pigeon-running-marker` | `…` (needs a UTF-8 terminal; use plain text otherwise) |
-| `@pigeon-afk-indicator` | `#[fg=#ffcc00]AFK ` |
-| `@pigeon-afk-key` | `BSpace` (read when `pigeon.tmux` runs) |
-| `@pigeon-panes-key` | `P` (read when `pigeon.tmux` runs) |
+| Option                         | Default                                                                                              |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `@pigeon-needs-input-style`    | `bg=yellow,fg=black`                                                                                 |
+| `@pigeon-needs-approval-style` | `bg=magenta,fg=black`                                                                                |
+| `@pigeon-done-style`           | `bg=red,fg=black`                                                                                    |
+| `@pigeon-running-style`        | `bg=green,fg=black` (only the [panes list](#the-panes-list) uses it: a running tab shows the marker) |
+| `@pigeon-running-marker`       | `…` (needs a UTF-8 terminal; use plain text otherwise)                                               |
+| `@pigeon-afk-indicator`        | `#[fg=#ffcc00]AFK `                                                                                  |
+| `@pigeon-afk-key`              | `BSpace` (read when `pigeon.tmux` runs)                                                              |
+| `@pigeon-panes-key`            | `P` (read when `pigeon.tmux` runs)                                                                   |
 
 ## The panes list
 
-`<prefix> P` opens a popup that lists every pane with an agent: where it is,
-the agent, its state, and what it waits on. These are the rows in the panes
-section of `pigeon status`. Pick one, and Enter takes you there: to its
-session, its window and the pane.
+`<prefix> P` opens a popup that lists every pane with an agent: where it is, the
+agent, its state, and what it waits on. These are the rows in the panes section
+of `pigeon status`. Pick one, and Enter takes you there: to its session, its
+window and the pane.
 
 ```
 ┌─ pigeon ─────────────────────────────────────────────────────────────────┐
@@ -131,30 +156,30 @@ session, its window and the pane.
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 
-(Captured from a private tmux server. On a terminal, each state has its
-colors, and the selected row is drawn in reverse video.)
+(Captured from a private tmux server. On a terminal, each state has its colors,
+and the selected row is drawn in reverse video.)
 
-| Key | Does |
-|---|---|
-| Up and Down, or k and j | Move the selection |
-| Enter | Go to the selected pane, and close the list |
-| q or Esc | Close the list |
+| Key                     | Does                                        |
+| ----------------------- | ------------------------------------------- |
+| Up and Down, or k and j | Move the selection                          |
+| Enter                   | Go to the selected pane, and close the list |
+| q or Esc                | Close the list                              |
 
 - **It starts on the pane that most needs you:** needs-input, then
   needs-approval, then done, then running. Among panes in one state, one you
   haven't seen yet (`●`) comes first. So `<prefix> P` then Enter takes you to
   the agent that waits on you.
-- **It keeps up.** It reads the panes again every 2 seconds, and the
-  selection stays on its pane while rows come and go.
+- **It keeps up.** It reads the panes again every 2 seconds, and the selection
+  stays on its pane while rows come and go.
 - **Each state shows in its tab's style**, from the look options above, and
-  running, which has no tab color, in `@pigeon-running-style` (green). A
-  tmux 3.8 theme color (`themeyellow`, ...) shows as the terminal's own color
-  of that name.
-- **The popup fits its rows**, up to the size of your terminal. The list
-  scrolls when there are more rows than fit, and cuts a wait too long for the
-  width with `…`.
-- `@pigeon-panes-key` sets the key. `pigeon.tmux` binds it each time it runs,
-  as it does the AFK key, over any binding the key had.
+  running, which has no tab color, in `@pigeon-running-style` (green). A tmux
+  3.8 theme color (`themeyellow`, ...) shows as the terminal's own color of that
+  name.
+- **The popup fits its rows**, up to the size of your terminal. The list scrolls
+  when there are more rows than fit, and cuts a wait too long for the width with
+  `…`.
+- `@pigeon-panes-key` sets the key. `pigeon.tmux` binds it each time it runs, as
+  it does the AFK key, over any binding the key had.
 
 `pigeon panes` run in a pane shows the same list there, and Enter moves the
 client that views that pane. Piped, or outside tmux, it prints the rows once.
@@ -167,39 +192,37 @@ pigeon uninstall claude   # removes exactly those
 ```
 
 Install saves a copy of `settings.json` in `~/.local/state/pigeon/backups/`
-first, and replaces it in one step, only after jq has parsed the new version.
-It touches nothing else in the file, and a second install replaces Pigeon's
-hooks, from this checkout or any other, rather than adding more.
-`CLAUDE_CONFIG_DIR` names another settings directory. jq may reformat the
-file's whitespace.
+first, and replaces it in one step, only after jq has parsed the new version. It
+touches nothing else in the file, and a second install replaces Pigeon's hooks,
+from this checkout or any other, rather than adding more. `CLAUDE_CONFIG_DIR`
+names another settings directory. jq may reformat the file's whitespace.
 
 Each hook runs `<checkout>/bin/pigeon hook claude`, synchronously, with a 5 s
 timeout. Claude Code waits for a synchronous hook, so events reach tmux in
 order, and each call takes about 20 ms (see the design doc).
 
-| Event | State |
-|---|---|
-| `SessionStart`, `SessionEnd` | off |
-| `UserPromptSubmit` | running |
-| `PreToolUse` for `AskUserQuestion` or `ExitPlanMode` | needs-input: `question: <header>`, `plan approval` |
-| `PermissionRequest` | needs-input: `<tool> permission`, as soon as the dialog opens |
-| `Notification`: `permission_prompt` | needs-input: a fallback, about 6 s later |
-| `Notification`: `elicitation_dialog`, `elicitation_url_dialog` | needs-input: `MCP input` |
-| `Notification`: `idle_prompt` | off, if the pane is still running or needs-input |
-| `PostToolUse`, `PostToolUseFailure` | running: back to work after an answer |
-| `Stop` | done, unless the agent waits on a Bash call moved to the background |
-| `StopFailure` | done, with the error type (`rate_limit`) |
+| Event                                                          | State                                                               |
+| -------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `SessionStart`, `SessionEnd`                                   | off                                                                 |
+| `UserPromptSubmit`                                             | running                                                             |
+| `PreToolUse` for `AskUserQuestion` or `ExitPlanMode`           | needs-input: `question: <header>`, `plan approval`                  |
+| `PermissionRequest`                                            | needs-input: `<tool> permission`, as soon as the dialog opens       |
+| `Notification`: `permission_prompt`                            | needs-input: a fallback, about 6 s later                            |
+| `Notification`: `elicitation_dialog`, `elicitation_url_dialog` | needs-input: `MCP input`                                            |
+| `Notification`: `idle_prompt`                                  | off, if the pane is still running or needs-input                    |
+| `PostToolUse`, `PostToolUseFailure`                            | running: back to work after an answer                               |
+| `Stop`                                                         | done, unless the agent waits on a Bash call moved to the background |
+| `StopFailure`                                                  | done, with the error type (`rate_limit`)                            |
 
 - A Bash call that reaches its timeout (2 minutes by default) is moved to the
   background, and the agent ends its turn while it runs; Claude Code wakes the
-  agent when it ends. That `Stop` is not done: the tab keeps its running
-  marker, until `idle_prompt` clears it about 60 s later, and no push goes
-  out. A command the agent starts in the background itself
-  (`run_in_background`) may be a server that never ends, so its `Stop` is
-  done.
-- Pressing Esc fires no event at all, even while a command you approved
-  runs. The pane keeps its state until your next prompt, or until
-  `idle_prompt` about 60 s later. Denying a permission works the same way.
+  agent when it ends. That `Stop` is not done: the tab keeps its running marker,
+  until `idle_prompt` clears it about 60 s later, and no push goes out. A
+  command the agent starts in the background itself (`run_in_background`) may be
+  a server that never ends, so its `Stop` is done.
+- Pressing Esc fires no event at all, even while a command you approved runs.
+  The pane keeps its state until your next prompt, or until `idle_prompt` about
+  60 s later. Denying a permission works the same way.
 - After you approve a permission, the pane stays needs-input until the tool
   finishes, because Claude Code fires nothing in between.
 - A `claude -p` that the agent runs is a child in the same pane, and changes
@@ -214,26 +237,26 @@ pigeon uninstall pi   # removes it
 ```
 
 As for Claude Code, install saves a copy first, and replaces the file in one
-step once jq has parsed it. `PI_CODING_AGENT_DIR` names another agent
-directory. The extension sits beside your others, such as hangman's.
+step once jq has parsed it. `PI_CODING_AGENT_DIR` names another agent directory.
+The extension sits beside your others, such as hangman's.
 
-| Pi event | State |
-|---|---|
-| `session_start` | off |
-| `agent_start` | running |
-| `ui_prompt_start` | needs-input: `<kind> dialog` (select, confirm, input, editor or custom) |
-| `ui_prompt_end` | running if Pi is busy, otherwise off |
-| `agent_settled` | done, or off when you pressed Esc |
-| `session_shutdown` | off |
+| Pi event           | State                                                                   |
+| ------------------ | ----------------------------------------------------------------------- |
+| `session_start`    | off                                                                     |
+| `agent_start`      | running                                                                 |
+| `ui_prompt_start`  | needs-input: `<kind> dialog` (select, confirm, input, editor or custom) |
+| `ui_prompt_end`    | running if Pi is busy, otherwise off                                    |
+| `agent_settled`    | done, or off when you pressed Esc                                       |
+| `session_shutdown` | off                                                                     |
 
 - `agent_settled`, not `agent_end`: after `agent_end`, Pi can still retry,
   compact, or run queued messages.
 - Pi has no permission prompts of its own, so it reaches needs-input only
   through an extension's dialog.
-- The extension runs this checkout's `bin/pigeon` without a shell, one call at
-  a time, so the calls keep their order. It does nothing outside tmux.
-- A `pi -p` that Pi runs from its bash tool loads the extension too, and
-  changes nothing: it has no terminal.
+- The extension runs this checkout's `bin/pigeon` without a shell, one call at a
+  time, so the calls keep their order. It does nothing outside tmux.
+- A `pi -p` that Pi runs from its bash tool loads the extension too, and changes
+  nothing: it has no terminal.
 
 ## OpenCode
 
@@ -246,82 +269,82 @@ No config file is edited. OpenCode loads plugins when its background service
 starts, so after installing, run `opencode service restart`, or quit every
 OpenCode. `XDG_CONFIG_HOME` moves the config directory.
 
-| OpenCode event | State |
-|---|---|
-| (the TUI starts, and quits) | off |
-| `session.execution.started` | running |
-| `permission.asked` | needs-input: `<action> permission`, e.g. `edit permission` |
-| `permission.replied` | running; a rejected permission then ends the run (off) |
-| `form.created` | needs-input: `question: <title>`, for the question tool |
-| `form.replied`, `form.cancelled` | running |
-| `session.execution.succeeded` | done |
-| `session.execution.failed` | done, with the error's type |
-| `session.execution.interrupted` | off: Esc, or a rejected permission |
+| OpenCode event                   | State                                                      |
+| -------------------------------- | ---------------------------------------------------------- |
+| (the TUI starts, and quits)      | off                                                        |
+| `session.execution.started`      | running                                                    |
+| `permission.asked`               | needs-input: `<action> permission`, e.g. `edit permission` |
+| `permission.replied`             | running; a rejected permission then ends the run (off)     |
+| `form.created`                   | needs-input: `question: <title>`, for the question tool    |
+| `form.replied`, `form.cancelled` | running                                                    |
+| `session.execution.succeeded`    | done                                                       |
+| `session.execution.failed`       | done, with the error's type                                |
+| `session.execution.interrupted`  | off: Esc, or a rejected permission                         |
 
 - It is a TUI plugin, because only that part runs in your pane. OpenCode runs
   plugins in one background service that every TUI on the machine shares, and
   that service keeps the `TMUX_PANE` of whichever pane started it.
-- Every TUI hears every session's events, so each pane acts only on the
-  session it shows, or on one whose run it started. A subagent's prompt
-  waits on its parent's pane.
+- Every TUI hears every session's events, so each pane acts only on the session
+  it shows, or on one whose run it started. A subagent's prompt waits on its
+  parent's pane.
 - It needs no npm package: OpenCode provides `@opencode/plugin/tui` to TUI
   plugins.
 
 ## hax
 
-hax runs no hooks. A hax after 0.7.0 tells the terminal its state instead, as
-an escape sequence in its own output, which tmux keeps from everything else.
-So Pigeon reads it from the pane: `pigeon run hax` opens a tap on the pane's
-output (`pipe-pane`), then runs hax in its own place. Make it the hax you
-type with an alias in your shell's rc file:
+hax runs no hooks. A hax after 0.7.0 tells the terminal its state instead, as an
+escape sequence in its own output, which tmux keeps from everything else. So
+Pigeon reads it from the pane: `pigeon run hax` opens a tap on the pane's output
+(`pipe-pane`), then runs hax in its own place. Make it the hax you type with an
+alias in your shell's rc file:
 
 ```sh
 alias hax='pigeon run hax'
 ```
 
-`pigeon install hax` prints that line; there is no config to edit.
-`PIGEON_HAX` names the hax binary, when it isn't the `hax` on PATH.
+`pigeon install hax` prints that line; there is no config to edit. `PIGEON_HAX`
+names the hax binary, when it isn't the `hax` on PATH.
 
-| hax reports | State |
-|---|---|
-| `working` | running |
-| `blocked` | needs-input: `enter to continue`, its `max_turns` pause |
-| `done` | done |
-| `error` | done, with the error `error` |
-| `idle` | off at startup, and after Esc or a pause. After a result it means you typed at the prompt, and the state stays |
-| `clear` | off: hax exited, or stopped on Ctrl-Z (on `fg` it reports again) |
+| hax reports | State                                                                                                          |
+| ----------- | -------------------------------------------------------------------------------------------------------------- |
+| `working`   | running                                                                                                        |
+| `blocked`   | needs-input: `enter to continue`, its `max_turns` pause                                                        |
+| `done`      | done                                                                                                           |
+| `error`     | done, with the error `error`                                                                                   |
+| `idle`      | off at startup, and after Esc or a pause. After a result it means you typed at the prompt, and the state stays |
+| `clear`     | off: hax exited, or stopped on Ctrl-Z (on `fg` it reports again)                                               |
 
 - **hax keeps its window name, its keys and its exit status.** The launcher
-  replaces itself with hax, so tmux still names the window `hax`, and Ctrl-C
-  and Ctrl-Z work as they would without Pigeon.
+  replaces itself with hax, so tmux still names the window `hax`, and Ctrl-C and
+  Ctrl-Z work as they would without Pigeon.
 - **The tap closes when hax exits**, even when hax is killed and reports
-  nothing: hax holds a pipe that a watcher reads, and the watcher closes the
-  tap once hax is gone.
+  nothing: hax holds a pipe that a watcher reads, and the watcher closes the tap
+  once hax is gone.
 - **A pane takes one pipe.** A pane that already pipes its output elsewhere
   (your own `pipe-pane`, or tmux-logging) keeps that pipe, and hax runs
   untracked there; the log says so. A `pipe-pane` you run later replaces the
   tap, and the pane goes off.
 - **The tap reads everything hax draws**: about 10 ms of bash for a turn that
   draws 10 KB.
-- **No permission prompts.** hax has none, and no question tool, so
-  needs-input comes only from `max_turns`. Commands you approve come through
+- **No permission prompts.** hax has none, and no question tool, so needs-input
+  comes only from `max_turns`. Commands you approve come through
   [hangman](#hangman), whose client runs in hax's bash tool as it does in the
   other harnesses'.
 - **The reports carry no detail**: no error type, no reason for a pause.
-- **A model can forge a report.** hax writes the model's text to the terminal
-  as it is, escape sequences included, so an answer can carry a report; the
-  next real one replaces it.
-- `pigeon status` can't see an alias. It checks that the hax on PATH sends
-  the reports, and names each pane that runs hax without a tap.
+- **A model can forge a report.** hax writes the model's text to the terminal as
+  it is, escape sequences included, so an answer can carry a report; the next
+  real one replaces it.
+- `pigeon status` can't see an alias. It checks that the hax on PATH sends the
+  reports, and names each pane that runs hax without a tap.
 
 ## hangman
 
 [hangman](https://github.com/jvinet/hangman) runs an agent's commands for
 protected environments on another machine, once you approve each one there.
-While a request waits for you, the agent does nothing, and its harness only
-says that a tool is running. hangman's client, which runs here in the agent's
-Bash tool, says when its request starts and stops waiting: add its notify line
-to `~/.config/hangman/client.toml`, beside `url`, naming this clone:
+While a request waits for you, the agent does nothing, and its harness only says
+that a tool is running. hangman's client, which runs here in the agent's Bash
+tool, says when its request starts and stops waiting: add its notify line to
+`~/.config/hangman/client.toml`, beside `url`, naming this clone:
 
 ```toml
 notify = ["/home/you/.tmux/plugins/pigeon/bin/pigeon", "hook", "hangman"]
@@ -333,21 +356,21 @@ or expires, and when the client stops waiting. It needs a hangman client that
 has the `notify` setting; `pigeon status` checks the line.
 
 - **The tab turns magenta (needs-approval)** while the request waits, if no
-  client views the window, until a client does. It beats done and running,
-  and needs-input beats it.
+  client views the window, until a client does. It beats done and running, and
+  needs-input beats it.
 - **A push**, while you are AFK: `claude needs approval`, with where the agent
-  is and the request's code, as the operator's list shows it. Two requests
-  sent together get one push.
-- **It outlasts the tool call.** Claude Code moves a Bash call to the
-  background at its timeout, 2 minutes by default, and the agent ends its
-  turn, while the request still waits on you. The tab keeps its color, and
-  the agent's `Stop` is no done until the request ends. A done needs the
-  client gone, so a client killed before its end holds nothing.
-- Only a client the pane's agent runs holds the pane. OpenCode runs bash in
-  a service every TUI shares, whose `TMUX_PANE` may name another pane, so
-  there the request is dropped.
-- The hook gets the request's code and the client's pid, never the command,
-  its description or your reason.
+  is and the request's code, as the operator's list shows it. Two requests sent
+  together get one push.
+- **It outlasts the tool call.** Claude Code moves a Bash call to the background
+  at its timeout, 2 minutes by default, and the agent ends its turn, while the
+  request still waits on you. The tab keeps its color, and the agent's `Stop` is
+  no done until the request ends. A done needs the client gone, so a client
+  killed before its end holds nothing.
+- Only a client the pane's agent runs holds the pane. OpenCode runs bash in a
+  service every TUI shares, whose `TMUX_PANE` may name another pane, so there
+  the request is dropped.
+- The hook gets the request's code and the client's pid, never the command, its
+  description or your reason.
 
 ## AFK Mode and pushes
 
@@ -382,17 +405,18 @@ AFK_IDLE_MINUTES=0            # 0 = off
 Subscribe to the topic in the ntfy app, then check the setup with
 `pigeon notify-test`, which sends one push at once, whatever AFK says.
 
-- **What a push says:** where the agent is and what it waits on, nothing
-  more. Never the prompt, and never the agent's output.
+- **What a push says:** where the agent is and what it waits on, nothing more.
+  Never the prompt, and never the agent's output.
 
-  | | needs-input | needs-approval | done | done, on an error |
-  |---|---|---|---|---|
-  | Title | `claude needs input` | `claude needs approval` | `claude is done` | `claude stopped: rate_limit` |
-  | Message | `main:3 pigeon · pigeon/ · Bash permission` | `main:3 pigeon · pigeon/ · hangman K7QX` | `main:3 pigeon · pigeon/` | as for done |
-  | Priority | 4 (high) | 4 (high) | 3 (default) | 4 (high) |
+  |          | needs-input                                 | needs-approval                           | done                      | done, on an error            |
+  | -------- | ------------------------------------------- | ---------------------------------------- | ------------------------- | ---------------------------- |
+  | Title    | `claude needs input`                        | `claude needs approval`                  | `claude is done`          | `claude stopped: rate_limit` |
+  | Message  | `main:3 pigeon · pigeon/ · Bash permission` | `main:3 pigeon · pigeon/ · hangman K7QX` | `main:3 pigeon · pigeon/` | as for done                  |
+  | Priority | 4 (high)                                    | 4 (high)                                 | 3 (default)               | 4 (high)                     |
 
-  The message is session:window, the window's name as tmux shows it, the
-  pane's directory, and what the agent waits on.
+  The message is session:window, the window's name as tmux shows it, the pane's
+  directory, and what the agent waits on.
+
 - **The settle delay.** A push waits `NTFY_DELAY` seconds, in a background
   process, and goes out only if the pane's state hasn't changed and AFK still
   holds. That drops quick flaps, and the false done a `Stop` gives when another
@@ -400,8 +424,8 @@ Subscribe to the topic in the ntfy app, then check the setup with
   still waits, and no newer request of the same pane came in meanwhile, whose
   push then goes instead.
 - **Credentials.** curl reads the token or the password from a pipe, never from
-  its command line, where `ps` would show it. Pigeon warns when group or
-  others can read the config file. It parses the file and never sources it.
+  its command line, where `ps` would show it. Pigeon warns when group or others
+  can read the config file. It parses the file and never sources it.
 - A push that fails is logged to `~/.local/state/pigeon/pigeon.log`, with the
   server's answer. curl gets one attempt and 10 s.
 
@@ -423,23 +447,22 @@ pigeon reset         # clears every pane's state and every window's attention, a
 pigeon version       # the release, and the commit this checkout is at
 ```
 
-`pigeon version` prints the release and, when Pigeon runs from a git clone,
-the clone's commit: `pigeon 1.1.0 (db7dede)`. The commit ends in `-dirty` when
-a tracked file has changed since.
+`pigeon version` prints the release and, when Pigeon runs from a git clone, the
+clone's commit: `pigeon 1.1.0 (db7dede)`. The commit ends in `-dirty` when a
+tracked file has changed since.
 
 `pigeon panes --popup CLIENT` opens the list in a popup on CLIENT, a name from
 `tmux list-clients`; `<prefix> P` runs it for the client that pressed it.
-`--client CLIENT` names the client that Enter moves. Without it, tmux picks
-the one that views the pane the list runs in.
+`--client CLIENT` names the client that Enter moves. Without it, tmux picks the
+one that views the pane the list runs in.
 
 `pigeon state` is what a harness integration runs for the agent's pane, which
 `TMUX_PANE` names. It writes nothing to stdout, always exits 0, and logs errors
 to `~/.local/state/pigeon/pigeon.log` (`PIGEON_LOG` overrides; `PIGEON_DEBUG=1`
-also logs each decision). A needs-input carries what it waits on (`--wait`),
-and a done that stopped on an error carries the error (`--error`). `--pid`
-names the agent's process: the event counts only when that process owns the
-pane's terminal, so a child agent changes nothing. The Pi and OpenCode
-plugins pass it.
+also logs each decision). A needs-input carries what it waits on (`--wait`), and
+a done that stopped on an error carries the error (`--error`). `--pid` names the
+agent's process: the event counts only when that process owns the pane's
+terminal, so a child agent changes nothing. The Pi and OpenCode plugins pass it.
 
 ## What is and isn't tested
 
@@ -456,138 +479,135 @@ plugins pass it.
   repository.
 - The panes list: each test runs it on a real terminal, a pane of the test's
   server, or opens the popup in a real client. The rows, printed and drawn,
-  including a wait with a newline set by hand; the first selection; j, k and
-  the arrows, stopping at either end; Enter moving the client to a pane in
-  another session, which clears its window's attention; `--client` moving
-  the client it names rather than the one tmux would pick; q and Esc giving
-  the terminal back (echo, canonical mode, the main screen and the cursor); a
-  new row and a changed state shown at the next read, with the selection
-  kept on its pane; scrolling, and a resize, which redraws and doesn't end
-  the list; each state in its style, running's green included, and a style
-  you set. With two clients attached, `<prefix> P` opens the popup on the
-  one that pressed it, Enter moves that one, and `--popup` opens on the
-  client it names even when another had the latest input. The popup fits its
-  rows, and rows too wide and too many for the client still get a popup.
-- Claude Code: each recorded payload maps as the table says, a replayed
-  session takes the right states, a child agent (no terminal, another
-  terminal, or a background job on the pane's own) changes nothing, and the hot
-  path runs one tmux call and no `ps`. A Bash call moved to the background
-  holds back its `Stop`, and one run in the background on purpose doesn't, on
-  payloads recorded from both. Install and uninstall: one hook per
-  event, a second install and a stale checkout replaced, the round trip equal
-  under `jq -S`, backups, invalid JSON left alone, a symlink kept, the file's
-  mode kept, and a checkout path with a space.
-- hangman: a wait holds the pane and an end lets it go, the agent's state
-  kept; two requests held apart, an end touching no other entry; a client the
-  pane's agent doesn't run dropped, and one it runs from a process of its own
-  found by the walk up; a dead client's entry dropped, and holding back no
-  done; the tab magenta between needs-input and done, drawn in a real client;
-  the push, one for requests sent together, none for a request decided within
-  the delay; status and its check of hangman's notify line.
+  including a wait with a newline set by hand; the first selection; j, k and the
+  arrows, stopping at either end; Enter moving the client to a pane in another
+  session, which clears its window's attention; `--client` moving the client it
+  names rather than the one tmux would pick; q and Esc giving the terminal back
+  (echo, canonical mode, the main screen and the cursor); a new row and a
+  changed state shown at the next read, with the selection kept on its pane;
+  scrolling, and a resize, which redraws and doesn't end the list; each state in
+  its style, running's green included, and a style you set. With two clients
+  attached, `<prefix> P` opens the popup on the one that pressed it, Enter moves
+  that one, and `--popup` opens on the client it names even when another had the
+  latest input. The popup fits its rows, and rows too wide and too many for the
+  client still get a popup.
+- Claude Code: each recorded payload maps as the table says, a replayed session
+  takes the right states, a child agent (no terminal, another terminal, or a
+  background job on the pane's own) changes nothing, and the hot path runs one
+  tmux call and no `ps`. A Bash call moved to the background holds back its
+  `Stop`, and one run in the background on purpose doesn't, on payloads recorded
+  from both. Install and uninstall: one hook per event, a second install and a
+  stale checkout replaced, the round trip equal under `jq -S`, backups, invalid
+  JSON left alone, a symlink kept, the file's mode kept, and a checkout path
+  with a space.
+- hangman: a wait holds the pane and an end lets it go, the agent's state kept;
+  two requests held apart, an end touching no other entry; a client the pane's
+  agent doesn't run dropped, and one it runs from a process of its own found by
+  the walk up; a dead client's entry dropped, and holding back no done; the tab
+  magenta between needs-input and done, drawn in a real client; the push, one
+  for requests sent together, none for a request decided within the delay;
+  status and its check of hangman's notify line.
 - hax: the tap, fed bytes through a FIFO: each report's state, the spinner's
   words, another OSC and a report with no state changing nothing, pairs in any
-  order and a BEL ending a report, a state hax doesn't send passed over, a
-  hax that doesn't own the pane's terminal changing nothing but off, the end
-  of its input, and the pushes. The
-  launcher, run from an interactive shell in a pane with a fake hax: hax in
-  the launcher's own process, with its arguments and exit status; the
-  reports through the pane's pipe; the tap closing when hax exits and when it
-  is killed; Ctrl-C to hax's process group; a pane's own pipe left alone; an
-  earlier hax's tap replaced, and that hax's exit leaving the new tap open;
-  the pane's environment with a `#`, a `%` and a quote in a value; no tap
-  without a terminal; the limit on a launcher that runs itself. Status and
+  order and a BEL ending a report, a state hax doesn't send passed over, a hax
+  that doesn't own the pane's terminal changing nothing but off, the end of its
+  input, and the pushes. The launcher, run from an interactive shell in a pane
+  with a fake hax: hax in the launcher's own process, with its arguments and
+  exit status; the reports through the pane's pipe; the tap closing when hax
+  exits and when it is killed; Ctrl-C to hax's process group; a pane's own pipe
+  left alone; an earlier hax's tap replaced, and that hax's exit leaving the new
+  tap open; the pane's environment with a `#`, a `%` and a quote in a value; no
+  tap without a terminal; the limit on a launcher that runs itself. Status and
   install.
 - They pass on tmux 3.8 with bash 5.3 (Arch), and on tmux 3.5a with bash 3.2.57
   (`make test-bash32`, Alpine).
-- Pushes, with a stub curl: each state's title, message, priority and tags;
-  AFK, `METHOD_NTFY` and `NTFY_STATES` deciding; a change during the settle
-  delay, AFK ending during it, or the pane closing sending nothing; the token
-  and the password reaching curl through a pipe and never in argv; a failed
-  push logged; the delivery outliving its hook's process group, and the hook's
-  stdout reaching EOF while the delivery waits. The config parser: comments,
-  quotes, CRLF, unknown keys and bad values, and that the file never runs.
-  AFK: each rule, with a stub `date` for the idle one.
+- Pushes, with a stub curl: each state's title, message, priority and tags; AFK,
+  `METHOD_NTFY` and `NTFY_STATES` deciding; a change during the settle delay,
+  AFK ending during it, or the pane closing sending nothing; the token and the
+  password reaching curl through a pipe and never in argv; a failed push logged;
+  the delivery outliving its hook's process group, and the hook's stdout
+  reaching EOF while the delivery waits. The config parser: comments, quotes,
+  CRLF, unknown keys and bad values, and that the file never runs. AFK: each
+  rule, with a stub `date` for the idle one.
 - `make mutate` breaks each of 208 rules once, and each turns its tests red.
 - hangman, end to end (2026-11-26): a real Claude Code 2.1.332 session (Haiku)
   in a private tmux server ran `hangman run`, from a hangman build with the
   `notify` setting, against a fake broker, with a 5 s Bash timeout and pushes
-  going to a local capture server. The tab turned magenta when the request
-  went pending, and the push `claude needs approval` (`hangman E2EX`) came
-  3 s later. At 5 s Claude Code moved the call to the background and the
-  agent ended its turn: no done, no push, still magenta. Approving released
-  the hold within 120 ms, Claude Code woke the agent, and the pane went done,
-  with one done push.
+  going to a local capture server. The tab turned magenta when the request went
+  pending, and the push `claude needs approval` (`hangman E2EX`) came 3 s later.
+  At 5 s Claude Code moved the call to the background and the agent ended its
+  turn: no done, no push, still magenta. Approving released the hold within 120
+  ms, Claude Code woke the agent, and the pane went done, with one done push.
 - hax, end to end (2026-11-28): hax master (059d3ab), built from source, with
-  its mock provider, started with `pigeon run hax` from an interactive bash in
-  a private tmux server. The tap named hax's own pid, which led the terminal's
-  foreground group, and the window still read `hax`. A turn went running,
-  then done, and typing at the prompt kept done. Ctrl-Z cleared the pane while
-  the pipe stayed open; after `fg`, a second turn went running, then done.
-  Ctrl-D cleared the pane and closed the tap, and no process of Pigeon's was
-  left. `pigeon hook hangman wait`, run from hax's bash tool as hangman's
-  client runs it, held the pane (2026-11-27).
-- A real Claude Code 2.1.332 session (Haiku), in tmux 3.8, with a client
-  viewing another window: the tab turned yellow on `AskUserQuestion`, cleared
-  on a visit, and turned red on `Stop`. A `claude -p` the agent ran, with
-  Pigeon's hooks, fired four events into the same pane, and none changed it.
+  its mock provider, started with `pigeon run hax` from an interactive bash in a
+  private tmux server. The tap named hax's own pid, which led the terminal's
+  foreground group, and the window still read `hax`. A turn went running, then
+  done, and typing at the prompt kept done. Ctrl-Z cleared the pane while the
+  pipe stayed open; after `fg`, a second turn went running, then done. Ctrl-D
+  cleared the pane and closed the tap, and no process of Pigeon's was left.
+  `pigeon hook hangman wait`, run from hax's bash tool as hangman's client runs
+  it, held the pane (2026-11-27).
+- A real Claude Code 2.1.332 session (Haiku), in tmux 3.8, with a client viewing
+  another window: the tab turned yellow on `AskUserQuestion`, cleared on a
+  visit, and turned red on `Stop`. A `claude -p` the agent ran, with Pigeon's
+  hooks, fired four events into the same pane, and none changed it.
 - A real Claude Code session with AFK on and pushes going to a local capture
-  server: Claude was back at its prompt 0.3 s after `Stop`, and the push
-  arrived 14.9 s after it, with a 15 s settle delay.
+  server: Claude was back at its prompt 0.3 s after `Stop`, and the push arrived
+  14.9 s after it, with a 15 s settle delay.
 - ntfy.sh itself: `pigeon notify-test` and a needs-input delivery, sent to a
   throwaway topic, came back from ntfy.sh's poll API with their titles,
   messages, priorities and tags.
 - A phone, through ntfy.sh, with the real config (2026-11-25): with AFK on, a
-  needs-input in a private server's pane went out after the 10 s settle
-  delay, and the phone showed it; with AFK off, the same transition sent
-  nothing, and the phone showed nothing.
+  needs-input in a private server's pane went out after the 10 s settle delay,
+  and the phone showed it; with AFK off, the same transition sent nothing, and
+  the phone showed nothing.
 - Pi (`make test-pi`): 8 unit tests of the extension against a fake Pi API,
-  including that a call still running holds the next one back, and 5 cases in
-  a real Pi 1.6.0 in RPC mode with a faux model and a stub `pigeon`: a run, a
+  including that a call still running holds the next one back, and 5 cases in a
+  real Pi 1.6.0 in RPC mode with a faux model and a stub `pigeon`: a run, a
   dialog in a run, a dialog while idle, Esc, and outside tmux.
 - A real Pi 1.6.0 TUI in a tmux pane, with a faux model and pushes going to a
   local capture server: the tab turned yellow at an extension's dialog while a
   client viewed another window, and red at the end of the run. A `pi -p` the
-  agent ran from its bash tool, with the extension, fired four events into
-  the pane: three were dropped, and its `running` repeated the pane's state.
-  The done push arrived 5 s after `agent_settled`, its settle delay. `/quit`
-  cleared the pane.
+  agent ran from its bash tool, with the extension, fired four events into the
+  pane: three were dropped, and its `running` repeated the pane's state. The
+  done push arrived 5 s after `agent_settled`, its settle delay. `/quit` cleared
+  the pane.
 - OpenCode (`make test-opencode`): 12 unit tests of the plugin against a fake
   TUI plugin context, with the payloads OpenCode 2.0.18 sent: its own session
   versus another TUI's, a run that keeps its pane after you look away,
   permissions, questions, a subagent's prompt, a failure, Esc, call order,
-  quitting, outside tmux, and finding `bin/pigeon` through the symlinked
-  plugin directory.
-- A real OpenCode 2.0.18 TUI in a tmux pane (`--standalone`, a free model),
-  with the plugin installed into a private config and pushes going to a local
-  capture server: an edit permission turned the tab yellow and a question
-  waited on `question: Color`; a finished run turned it red; Esc turned it off;
-  quitting cleared it. A second TUI on the same server colored only its own
-  pane. A needs-input answered within the settle delay sent no push.
-- A real setup, after it moved off tmux-agent-indicator on 2026-11-25. Its
-  new `~/.tmux.conf`, loaded into a private server (without TPM) with a
-  client attached, drew an unviewed tab yellow, then with `…`, then red, and
+  quitting, outside tmux, and finding `bin/pigeon` through the symlinked plugin
+  directory.
+- A real OpenCode 2.0.18 TUI in a tmux pane (`--standalone`, a free model), with
+  the plugin installed into a private config and pushes going to a local capture
+  server: an edit permission turned the tab yellow and a question waited on
+  `question: Color`; a finished run turned it red; Esc turned it off; quitting
+  cleared it. A second TUI on the same server colored only its own pane. A
+  needs-input answered within the settle delay sent no push.
+- A real setup, after it moved off tmux-agent-indicator on 2026-11-25. Its new
+  `~/.tmux.conf`, loaded into a private server (without TPM) with a client
+  attached, drew an unviewed tab yellow, then with `…`, then red, and
   `<prefix> BSpace` showed and hid `AFK`. Pi, started with the real
   `settings.json`, and OpenCode, with the real plugins directory
-  (`--standalone`), each cleared its pane at startup through Pigeon. Claude
-  Code 2.1.332 sessions that were already running took the new hooks at their
-  next event, with no restart.
+  (`--standalone`), each cleared its pane at startup through Pigeon. Claude Code
+  2.1.332 sessions that were already running took the new hooks at their next
+  event, with no restart.
 - TPM (at e261deb), in a private server with a private HOME: a `@plugin` line
   naming a local clone made TPM's install clone it, and at the next start TPM
   ran `pigeon.tmux` from the clone, which set the formats, the AFK key and the
   visit hooks. `pigeon status` run from the clone said tmux had loaded this
   checkout, and run from the working copy, that it had loaded another.
 - The same setup's move to TPM, on 2026-11-26: TPM cloned a working copy's
-  `main`, `pigeon install all` ran from the clone, and `pigeon` was linked
-  onto PATH. Its `~/.tmux.conf`, loaded whole into a private server with TPM
-  and a client attached, drew the same tab states from the clone. Pi and
-  OpenCode, started with their real settings, cleared their panes through
-  it. A Claude Code session that was already running read the clone's
-  `bin/pigeon` at its next event, and left the working copy's unread (both
-  files' access times).
-- Not yet: macOS. The code keeps to bash 3.2 and to flags that BSD and GNU
-  tools share, but no test has run on a Mac. Nor OpenCode's shared
-  background service loading the plugin (every check used `--standalone`).
-  Nor a released hax: 0.7.0 sends no reports, and every check used master.
+  `main`, `pigeon install all` ran from the clone, and `pigeon` was linked onto
+  PATH. Its `~/.tmux.conf`, loaded whole into a private server with TPM and a
+  client attached, drew the same tab states from the clone. Pi and OpenCode,
+  started with their real settings, cleared their panes through it. A Claude
+  Code session that was already running read the clone's `bin/pigeon` at its
+  next event, and left the working copy's unread (both files' access times).
+- Not yet: macOS. The code keeps to bash 3.2 and to flags that BSD and GNU tools
+  share, but no test has run on a Mac. Nor OpenCode's shared background service
+  loading the plugin (every check used `--standalone`). Nor a released hax:
+  0.7.0 sends no reports, and every check used master.
 
 ## Development
 
