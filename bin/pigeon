@@ -8,7 +8,7 @@
 set -u
 
 # The release, which `pigeon version` prints.
-PIGEON_VERSION=1.1.0
+PIGEON_VERSION=1.2.0
 
 # Find the checkout, following symlinks: `readlink -f` is missing on older
 # macOS. Parameter expansion, not dirname, keeps the hot path free of forks.
@@ -59,7 +59,7 @@ pigeon_usage() {
 }
 
 # pigeon_version: prints the release, and the commit when this checkout is a
-# git clone, as TPM keeps it: `pigeon 1.1.0 (db7dede)`, with -dirty when a
+# git clone, as TPM keeps it: `pigeon 1.2.0 (db7dede)`, with -dirty when a
 # tracked file differs from that commit. Only the checkout's own .git counts:
 # a copy kept inside another repository is not at that repository's commit.
 pigeon_version() {
