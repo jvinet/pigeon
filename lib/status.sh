@@ -12,6 +12,7 @@ pigeon_status() {
 	pigeon_opencode_wiring || ok=1
 	pigeon_hax_wiring || ok=1
 	pigeon_hangman_wiring "$root" || ok=1
+	pigeon_kingpin_wiring "$root" || ok=1
 	if ! command -v jq >/dev/null 2>&1; then
 		printf 'jq       not installed: Claude Code hooks and pushes need it\n'
 		ok=1
@@ -111,6 +112,56 @@ pigeon_hangman_wiring() {
 		return 1
 	fi
 	printf 'hangman  notify in %s runs this checkout\n' "$file"
+}
+
+# pigeon_kingpin_wiring ROOT: whether kingpin runs `pigeon hook kingpin` from
+# this checkout, as the notify command in its config.yaml ($KINGPIN_CONFIG
+# when set). It reads a top-level notify written on one line, as a list in
+# brackets whose items are quoted or not, as the README shows it. With no
+# config.yaml there is no kingpin here, which is no failure; nor is a config
+# with no notify, which only shows nothing. A notify that runs another
+# checkout is.
+pigeon_kingpin_wiring() {
+	local file line list args prog want=$1/bin/pigeon
+	file=${KINGPIN_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/kingpin/config.yaml}
+	if [ ! -f "$file" ]; then
+		printf 'kingpin  not set up (%s)\n' "$file"
+		return 0
+	fi
+	# A top-level key only: an indented notify is part of something else,
+	# such as a profile of that name.
+	line=$(grep -E '^notify[[:space:]]*:' "$file" | head -n 1)
+	case $line in
+	"")
+		printf 'kingpin  %s has no notify, so a run shows nothing; add: notify: ["%s", "hook", "kingpin"]\n' "$file" "$want"
+		return 0
+		;;
+	*'['*']'*) ;;
+	*)
+		printf "kingpin  %s's notify is not a list on one line, which status can't read: %s\n" "$file" "$line"
+		return 0
+		;;
+	esac
+	list=${line#*\[}
+	list=${list%%\]*}
+	list=${list//\"/}
+	list=${list//\'/}
+	args=${list#*,}
+	args=${args//[[:space:]]/}
+	if [ "$args" != hook,kingpin ]; then
+		printf "kingpin  %s's notify doesn't run pigeon hook kingpin: %s\n" "$file" "$line"
+		return 0
+	fi
+	# The program: the list's first item, without the spaces around it.
+	prog=${list%%,*}
+	prog=${prog#"${prog%%[![:space:]]*}"}
+	pigeon_notify_prog "${prog%"${prog##*[![:space:]]}"}"
+	prog=$REPLY
+	if [ "$prog" != "$want" ]; then
+		printf "kingpin  %s's notify runs %s, not this checkout's %s\n" "$file" "${prog:-a program not on PATH}" "$want"
+		return 1
+	fi
+	printf 'kingpin  notify in %s runs this checkout\n' "$file"
 }
 
 # pigeon_notify_prog PROG: sets REPLY to the file a notify command's program

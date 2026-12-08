@@ -39,6 +39,8 @@ pigeon_usage() {
 		'  hook claude       read a Claude Code hook payload on stdin (Claude Code runs this)' \
 		'  hook hangman <wait|end>' \
 		"                    a hangman request starts or stops waiting on the operator (hangman's notify runs this)" \
+		'  hook kingpin <running|questions|paused|stopped|ended|exit>' \
+		"                    a kingpin run's state changed, or its kingpin exits (kingpin's notify runs this)" \
 		"  hook hax PID      read hax's output on stdin, as the tap on its pane (pigeon run hax starts it)" \
 		'  run hax [ARGS]    start hax with ARGS, and follow its state: alias hax to it' \
 		'  install <claude|pi|opencode|hax|all>' \
@@ -101,7 +103,13 @@ hook)
 		. "$PIGEON_ROOT/lib/hooks/hax.sh"
 		pigeon_hook_hax "$@"
 		;;
-	*) pigeon_complain "pigeon hook: unknown harness: ${1-}; usage: pigeon hook claude, pigeon hook hangman <wait|end>, or pigeon hook hax PID" ;;
+	kingpin)
+		shift
+		# shellcheck source=../lib/hooks/kingpin.sh
+		. "$PIGEON_ROOT/lib/hooks/kingpin.sh"
+		pigeon_hook_kingpin "$@"
+		;;
+	*) pigeon_complain "pigeon hook: unknown harness: ${1-}; usage: pigeon hook claude, pigeon hook hangman <wait|end>, pigeon hook hax PID, or pigeon hook kingpin <event>" ;;
 	esac
 	;;
 run)

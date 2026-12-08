@@ -1,7 +1,7 @@
 # Design: Pigeon
 
 **Status:** v1: tmux, Claude Code, AFK Mode and ntfy, Pi, OpenCode, hangman and
-the panes list, and hax (2026-11-28). In use on Linux since 2026-11-25. macOS is
+the panes list, and hax (2026-11-28); kingpin (2026-12-08). In use on Linux since 2026-11-25. macOS is
 untested: that needs the suites to pass on a Mac, with Homebrew's tmux and jq
 and the system bash 3.2, and the 50 ms budget (V7) to hold there. **Code:**
 `bin/pigeon`, `lib/`, `pigeon.tmux`, `integrations/`, `config.example`, `tests/`
@@ -42,7 +42,7 @@ disappears with the pane.
 | Option             | Scope  | Holds                                                                                                                                      |
 | ------------------ | ------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `@pigeon-state`    | pane   | `running`, `needs-input` or `done`; unset means `off`                                                                                      |
-| `@pigeon-agent`    | pane   | `claude`, `pi`, `opencode`, `hax`                                                                                                          |
+| `@pigeon-agent`    | pane   | `claude`, `pi`, `opencode`, `hax`, `kingpin`                                                                                               |
 | `@pigeon-wait`     | pane   | What a needs-input waits on (`Bash permission`), or the error a done stopped on (`rate_limit`)                                             |
 | `@pigeon-seq`      | pane   | A counter bumped on every transition; a delayed push sends only if it is unchanged                                                         |
 | `@pigeon-attn`     | window | 1 once a needs-input, needs-approval or done arrived while no client was viewing the window; unset on a visit                              |
@@ -382,6 +382,81 @@ read and a write. Neither is on an agent's hot path.
 | `end`                                | removes the client's entry                    |                                     |                              |
 | a client that isn't the pane agent's | unchanged                                     |                                     |                              |
 
+## kingpin
+
+kingpin runs coding agents headless, one process per turn (`claude -p`, `pi -p`,
+`hax --json`), each in a process group of its own, with its output on a pipe to
+kingpin. None of that reaches Pigeon. A claude or pi worker fires its harness's
+events into the pane, and `pigeon_owns_terminal` drops them as a child agent's
+(V2), because the worker's group is not the terminal's foreground group. A hax
+worker's reports go to kingpin's pipe, not to the pane, so no tap sees them. And
+a worker's state is not the run's: between two turns the run still works,
+waiting on checks or pushing, and a worker that ends its turn is no run that is
+done.
+
+So kingpin reports its run itself. Its config's `notify` names a command, which
+the process that runs a run's loop runs each time the run's state changes, with
+the event as its last argument:
+
+```yaml
+notify: ["/home/you/.tmux/plugins/pigeon/bin/pigeon", "hook", "kingpin"]
+```
+
+As with hangman's, the command is argv with no shell, the event is appended,
+and the data is in environment variables. kingpin gives it no input, discards
+its output, starts it in a process group of its own, and kills it after 5 s. It
+waits for each call, so the events arrive in order, and the first failure is a
+warning, never a stop. It sets every variable on every call, empty where it
+doesn't apply, so a value inherited from kingpin's own environment can't reach
+the hook:
+
+| Variable              | Holds                                                                   |
+| --------------------- | ----------------------------------------------------------------------- |
+| `KINGPIN_PID`         | the kingpin process that runs the loop                                  |
+| `KINGPIN_RUN`         | the run's ID                                                            |
+| `KINGPIN_QUESTIONS`   | `questions`: how many of the lead's questions wait                      |
+| `KINGPIN_PAUSED_ROLE` | `paused`: the role whose turn the person stopped                        |
+| `KINGPIN_REASON`      | `stopped` and `ended`: the first line of kingpin's reason               |
+| `KINGPIN_READY`       | `ended`: `true` when a review found the PR ready to merge, else `false` |
+
+| Event       | kingpin sends it                                 | State                       | Wait                              |
+| ----------- | ------------------------------------------------ | --------------------------- | --------------------------------- |
+| `running`   | the loop starts or goes on, and each turn starts | `running`                   |                                   |
+| `questions` | the lead's questions wait on the person          | `needs-input`               | `1 question`, `2 questions`       |
+| `paused`    | the person stopped a turn                        | `needs-input`               | `lead's turn stopped`             |
+| `stopped`   | the loop stopped before the run ended            | `done`                      | the reason                        |
+| `ended`     | the run ended                                    | `done`                      | the reason, unless ready to merge |
+| `exit`      | kingpin exits                                    | `off`, or unchanged (below) |                                   |
+
+kingpin sends an event only when it differs from the last one it sent, so a
+run's many turns are one `running`. A takeover resets that: the session it
+opens reports its own states into the pane, so the `running` that follows must
+not be skipped as a repeat.
+
+**Which pane.** kingpin runs in the pane, and the hook inherits its `TMUX` and
+`TMUX_PANE`. An event counts only when `KINGPIN_PID` owns the pane's terminal as
+its foreground group (`pigeon_owns_terminal`, V18). A shell starts kingpin as a
+job, so it is in that group; a kingpin an agent runs in its Bash tool has no
+terminal, and changes nothing.
+
+**A takeover is the session's.** `/takeover` runs the lead's or the sidekick's
+session in its harness on kingpin's terminal, in kingpin's own process group, so
+a Claude Code or Pi session there owns the terminal, and its hooks count (V18).
+Its `SessionEnd` turns the pane off, and kingpin's `running` follows.
+
+**Exit.** kingpin's console exits as soon as its run ends, and a done that went
+off with it would take the red tab away before anyone saw it. So `exit` leaves a
+pane that shows kingpin's `done` while its window has attention, and turns any
+other kingpin state off. A pane target's format reads the window's
+`@pigeon-attn` (V19), so that is the one read. A pane that shows another
+agent's state, or none, is left alone. A kingpin killed with SIGKILL sends no
+`exit`, and its pane keeps its state, as a Claude Code that crashes does.
+
+**Costs.** A repeated event and an `exit` that keeps a done are one tmux call
+and no `ps`; a change is two tmux calls and a `ps`, and an `exit` that turns the
+pane off reads it once more first. kingpin waits for each, at most once per
+turn. Measured with V18.
+
 ## AFK Mode
 
 Being AFK describes the user, not a session, so the manual flag is the global
@@ -677,6 +752,40 @@ Each is measured before anything is built on it.
 | V15 | A pipe whose write end only an exec'd agent holds tells a watcher when the agent exits                                                  | hax                | **Holds** (bash 5.3.20 and 3.2.57, 2026-11-28). The agent kept the launcher's pid; the watcher, in `exec agent 7> >(watcher)`, saw no EOF while the agent ran, even after a child of the agent exited, and saw it once the agent did                                                                                                                                                                                                                           |
 | V16 | A hangman client that hax's bash tool runs has hax's `TMUX_PANE`, and descends from the process that owns the pane's terminal           | hangman            | **Holds** (hax 059d3ab, 2026-11-27): the tool's `bash` had no terminal and a group of its own (hax calls `setsid`), under `hax`, which owned the pane's tty as its foreground group. `pigeon hook hangman wait`, run from the tool with the shell's pid as `HANGMAN_PID`, held the pane                                                                                                                                                                        |
 | V17 | A pipe-pane command reaches the shell as it was written                                                                                 | hax                | **Doesn't hold** (tmux 3.8 and 3.5a, 2026-11-28). tmux runs it through strftime, then expands it as a format: a value written `%H` arrived as the hour on both, and `%%H` as `%H`. With `'%0'` in the command, a pane's id, tmux 3.5a on musl ran nothing at all; glibc passed it through. So the tap command doubles each `%` as well as each `#`                                                                                                             |
+| V18 | kingpin, run from a shell in a pane, owns the pane's terminal as its foreground group, and so does a session its `/takeover` opens      | kingpin            | **Holds** (kingpin with `notify`, 2026-12-08): from an interactive bash in a private tmux server, every event with kingpin's pid counted; during a `/takeover`, `pigeon state claude` with the session's pid counted too. A change takes 22 ms at p50 and 31 ms at p95. See below                                                                                                                                                                              |
+| V19 | A pane target's format reads its window's `@pigeon-attn`                                                                                | kingpin            | **Holds** (tmux 3.8 and 3.5a, 2026-12-08). `display-message -p -t %N '#{@pigeon-attn}'` read `1` while the window's option was set, and nothing once it was unset; the exit tests pass on both                                                                                                                                                                                                                                                                 |
+
+**V18, measured** end to end, with a kingpin build that has the `notify`
+setting and the fake claude and gh of kingpin's own test suite, each run from an
+interactive bash in a window of a private tmux server, with no client attached:
+
+| Run                                           | The pane, from Pigeon's log                                                       |
+| --------------------------------------------- | --------------------------------------------------------------------------------- |
+| To ready, in the console                      | running, done; `exit` kept the done                                               |
+| To ready, in the view; attention cleared; `q` | running, done while the view stayed up; `exit` turned it off                      |
+| Ctrl-C on the lead's turn, then Enter         | running, needs-input (`lead's turn stopped`), running, done; `exit` kept the done |
+| `/takeover` during the lead's turn            | running, claude running, claude off, running, done; `exit` kept the done          |
+
+The takeover's session was the fake claude, which reports nothing, so the test
+ran `pigeon state claude running --pid` and `off` with its pid, as Claude Code's
+hooks would; it counted, as the session owned the terminal. Two kingpin builds
+were broken on purpose: one without the takeover's reset went from claude's off
+straight to done, and one whose view sent no `exit` kept the seen done. The
+check of each went red. tmux gives a new pane the `PATH` of an unattached client
+that creates it, so the test creates its windows with the pane's `PATH`; the
+first try ran the kingpin on the developer's `PATH` instead.
+
+The hook's cost, on a shared Linux VM (8 cores, load average 1.6), 300 calls
+each, run through `sh -c` as V7 measured. kingpin runs it without the shell, and
+run that way, 100 calls averaged 10.2 ms for a repeated `running` and 19.5 ms
+for a change:
+
+| Call                                                 | p50     | p95     | Max     |
+| ---------------------------------------------------- | ------- | ------- | ------- |
+| A repeated `running`: one read                       | 12.5 ms | 18.3 ms | 52.3 ms |
+| `running` and `questions` in turn: read, `ps`, write | 22.3 ms | 30.8 ms | 58.4 ms |
+| `running` and `stopped` in turn: read, `ps`, write   | 22.9 ms | 29.9 ms | 37.7 ms |
+| An `exit` that keeps an unseen done: one read        | 12.7 ms | 17.9 ms | 32.8 ms |
 
 **V11 and V13, measured** on a private tmux server: hax master, built from
 source, with its mock provider, and `pipe-pane -O` writing the pane's output to
@@ -781,6 +890,15 @@ budget, the `ps` check is the piece to drop for Claude Code:
 an agent in another terminal.
 
 ## Decisions made while building
+
+- **kingpin reports its run, not its workers.** Following a worker would take a
+  path for each harness, and would still be wrong between turns: a run waiting
+  on checks has no worker, and a worker's done is the lead's to judge. kingpin
+  knows the run's state, and one hook maps it.
+- **`exit` keeps an unseen done.** The first cut turned the pane off whenever
+  kingpin exited, as an agent's session end does. kingpin's console exits as
+  its run ends, so a run that ended while you were in another window left no
+  red tab to find.
 
 - **`pigeon run hax` execs hax rather than waiting for it.** A launcher that ran
   hax as a child would lead the job, so tmux would name the window after it

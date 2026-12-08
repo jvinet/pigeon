@@ -16,6 +16,7 @@ teardown() {
 	[ "$status" -eq 0 ]
 	[[ $output == *"state <agent>"* ]]
 	[[ $output == *"hook hangman <wait|end>"* ]]
+	[[ $output == *"hook kingpin <running|questions|paused|stopped|ended|exit>"* ]]
 	[[ $output == *"panes [--client CLIENT | --popup CLIENT]"* ]]
 	[[ $output == *"reset"* ]]
 	[[ $output == *"  version "* ]]
@@ -183,6 +184,58 @@ client_toml() {
 	[[ $output == *"notify runs $BATS_TEST_TMPDIR/other/bin/pigeon, not this checkout's $PIGEON_ROOT/bin/pigeon"* ]]
 }
 
+# kingpin_yaml LINE...: writes kingpin's config.yaml under the test's config dir.
+kingpin_yaml() {
+	mkdir -p "$XDG_CONFIG_HOME/kingpin"
+	printf '%s\n' "$@" >"$XDG_CONFIG_HOME/kingpin/config.yaml"
+}
+
+@test "status: kingpin's notify runs this checkout, quoted or not, from its path or a link on PATH" {
+	load_pigeon_tmux
+	yaml=$XDG_CONFIG_HOME/kingpin/config.yaml
+	run "$PIGEON" status
+	[[ $output == *"kingpin  not set up ($yaml)"* ]]
+	# A profile named notify is not the key.
+	kingpin_yaml 'profiles:' '  notify: {harness: claude, model: opus}'
+	run "$PIGEON" status
+	[ "$status" -eq 0 ]
+	[[ $output == *"kingpin  $yaml has no notify, so a run shows nothing; add: notify: [\"$PIGEON_ROOT/bin/pigeon\", \"hook\", \"kingpin\"]"* ]]
+	kingpin_yaml 'prompts: default' "notify: [\"$PIGEON_ROOT/bin/pigeon\", \"hook\", \"kingpin\"]  # Pigeon"
+	run "$PIGEON" status
+	[ "$status" -eq 0 ]
+	[[ $output == *"kingpin  notify in $yaml runs this checkout"* ]]
+	mkdir -p "$BATS_TEST_TMPDIR/bin"
+	ln -s "$PIGEON_ROOT/bin/pigeon" "$BATS_TEST_TMPDIR/bin/pigeon"
+	kingpin_yaml "notify: [ pigeon, 'hook', kingpin ]"
+	PATH="$BATS_TEST_TMPDIR/bin:$PATH" run "$PIGEON" status
+	[ "$status" -eq 0 ]
+	[[ $output == *"kingpin  notify in $yaml runs this checkout"* ]]
+}
+
+@test "status: kingpin's notify that status can't read, or that runs another hook, is no failure" {
+	load_pigeon_tmux
+	yaml=$XDG_CONFIG_HOME/kingpin/config.yaml
+	kingpin_yaml 'notify:' "  - $PIGEON_ROOT/bin/pigeon" '  - hook' '  - kingpin'
+	run "$PIGEON" status
+	[ "$status" -eq 0 ]
+	[[ $output == *"kingpin  $yaml's notify is not a list on one line, which status can't read: notify:"* ]]
+	kingpin_yaml "notify: [\"$PIGEON_ROOT/bin/pigeon\", \"hook\", \"hangman\"]"
+	run "$PIGEON" status
+	[ "$status" -eq 0 ]
+	[[ $output == *"kingpin  $yaml's notify doesn't run pigeon hook kingpin"* ]]
+}
+
+@test "status fails when kingpin's notify runs another checkout, and reads \$KINGPIN_CONFIG" {
+	load_pigeon_tmux
+	mkdir -p "$BATS_TEST_TMPDIR/other/bin"
+	printf '#!/bin/sh\n' >"$BATS_TEST_TMPDIR/other/bin/pigeon"
+	chmod +x "$BATS_TEST_TMPDIR/other/bin/pigeon"
+	printf 'notify: ["%s", "hook", "kingpin"]\n' "$BATS_TEST_TMPDIR/other/bin/pigeon" >"$BATS_TEST_TMPDIR/kingpin.yaml"
+	KINGPIN_CONFIG=$BATS_TEST_TMPDIR/kingpin.yaml run "$PIGEON" status
+	[ "$status" -eq 1 ]
+	[[ $output == *"kingpin  $BATS_TEST_TMPDIR/kingpin.yaml's notify runs $BATS_TEST_TMPDIR/other/bin/pigeon, not this checkout's $PIGEON_ROOT/bin/pigeon"* ]]
+}
+
 @test "status fails when pigeon.tmux is not loaded" {
 	run "$PIGEON" status
 	[ "$status" -eq 1 ]
@@ -218,10 +271,11 @@ client_toml() {
 	[[ $output == *"no server"* ]]
 }
 
-@test "a test never reads your real Claude Code or Pi settings" {
+@test "a test never reads your real Claude Code, Pi or kingpin settings" {
 	run "$PIGEON" status
 	[[ $output == *"claude   not installed ($BATS_TEST_TMPDIR/home/.claude/settings.json)"* ]]
 	[[ $output == *"pi       not installed ($BATS_TEST_TMPDIR/home/.pi/agent/settings.json)"* ]]
+	[[ $output == *"kingpin  not set up ($XDG_CONFIG_HOME/kingpin/config.yaml)"* ]]
 }
 
 @test "a test's teardown ends what its panes started, even a job in a group of its own" {
