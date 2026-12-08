@@ -34,8 +34,8 @@ away from the keyboard, Pigeon also pushes a notification to your phone through
 the one you pick.
 
 It supports Claude Code, Pi, OpenCode and
-[hax](https://github.com/OleksandrChekhovskyi/hax), and
-[hangman](https://github.com/jvinet/hangman).
+[hax](https://github.com/OleksandrChekhovskyi/hax),
+[hangman](https://github.com/jvinet/hangman), and [kingpin](#kingpin).
 
 ## Install
 
@@ -372,6 +372,52 @@ has the `notify` setting; `pigeon status` checks the line.
 - The hook gets the request's code and the client's pid, never the command, its
   description or your reason.
 
+## kingpin
+
+kingpin runs coding agents headless, one process per turn, to take an issue to
+a reviewed pull request. Pigeon can't see its workers: each runs in a process
+group of its own, so a claude or pi worker's events are dropped as a child
+agent's, and a hax worker writes to kingpin, not to a pane. So kingpin says what
+its run is doing itself, through the `notify` command in its
+`~/.config/kingpin/config.yaml`, naming this clone:
+
+```yaml
+notify: ["/home/you/.tmux/plugins/pigeon/bin/pigeon", "hook", "kingpin"]
+```
+
+kingpin then runs `pigeon hook kingpin <event>` in the pane it runs in, once
+for each change, and once more as it exits:
+
+| Event | When | The pane |
+|---|---|---|
+| `running` | the loop starts or goes on, and each turn starts | running |
+| `questions` | the lead's questions wait on you | needs-input, waiting on `2 questions` |
+| `paused` | you stopped a turn | needs-input, waiting on `lead's turn stopped` |
+| `stopped` | the loop stopped before the end: a limit, a failure, `/exit` | done, stopped on kingpin's reason |
+| `ended` | the run ended | done; stopped on the reason, unless a review found the PR ready to merge |
+| `exit` | kingpin exits | off, unless it shows kingpin's done and you haven't visited since |
+
+- **The red outlasts kingpin.** kingpin's console exits as its run ends, so a
+  done you haven't seen stays until you visit the window. A done you have seen,
+  or a run that still worked or waited, goes off with kingpin.
+- **A push**, while you are AFK: `kingpin needs input` (with `2 questions` or
+  `lead's turn stopped`), `kingpin stopped: <reason>`, or `kingpin is done`.
+- **A takeover is the session's own.** `/takeover` opens the lead's or the
+  sidekick's session in its harness, on kingpin's terminal and in kingpin's
+  process group, so a Claude Code or Pi session there reports its own states.
+  When you leave it, kingpin says `running` again.
+- Only the kingpin that runs in the pane, in the terminal's foreground group,
+  changes it (`KINGPIN_PID`): a kingpin an agent runs in its Bash tool changes
+  nothing.
+- kingpin waits for the hook, for up to 5 s: about 10 ms for a repeated event,
+  and 20 ms for a change.
+- The hook gets the run's ID, how many questions wait, the stopped turn's role,
+  and the first line of kingpin's own reason, which can quote a git, gh or
+  harness error. Never a prompt or a worker's reply. `pigeon status` checks the
+  line.
+- A kingpin killed with SIGKILL sends no `exit`, and its pane keeps its state,
+  as a Claude Code that crashes does: `pigeon reset` clears it.
+
 ## AFK Mode and pushes
 
 While you are AFK, a needs-input, a needs-approval or a done also pushes a
@@ -435,6 +481,7 @@ Subscribe to the topic in the ntfy app, then check the setup with
 pigeon state <agent> <running|needs-input|done|off> [--wait TEXT] [--error TYPE] [--pid PID]
 pigeon hook claude                         # Claude Code runs this with a payload on stdin
 pigeon hook hangman <wait|end>             # hangman's client runs this; see hangman
+pigeon hook kingpin <event>                # kingpin's notify runs this; see kingpin
 pigeon hook hax PID                        # the tap on hax's pane; pigeon run hax starts it
 pigeon run hax [ARGS]                      # hax, with a tap on its pane; alias hax to it
 pigeon install <claude|pi|opencode|hax|all>
@@ -448,7 +495,7 @@ pigeon version       # the release, and the commit this checkout is at
 ```
 
 `pigeon version` prints the release and, when Pigeon runs from a git clone, the
-clone's commit: `pigeon 1.1.0 (db7dede)`. The commit ends in `-dirty` when a
+clone's commit: `pigeon 1.2.0 (db7dede)`. The commit ends in `-dirty` when a
 tracked file has changed since.
 
 `pigeon panes --popup CLIENT` opens the list in a popup on CLIENT, a name from
@@ -466,7 +513,7 @@ terminal, so a child agent changes nothing. The Pi and OpenCode plugins pass it.
 
 ## What is and isn't tested
 
-- `make test`: 252 tests, each on its own tmux server. They cover each
+- `make test`: 270 tests, each on its own tmux server. They cover each
   transition, needs-input over done and done over running, attention only when
   no client views the window, clearing on a visit, a switch to another session
   and an attach, the running marker, a killed pane, loading `pigeon.tmux` again,
@@ -519,6 +566,12 @@ terminal, so a child agent changes nothing. The Pi and OpenCode plugins pass it.
   tap open; the pane's environment with a `#`, a `%` and a quote in a value; no
   tap without a terminal; the limit on a launcher that runs itself. Status and
   install.
+- kingpin: each event's state and wait; a reason cleaned of control characters
+  and cut to 100; `exit` keeping a done nobody has seen, letting a seen one go,
+  turning a running or waiting pane off, and leaving another agent's pane
+  alone; a kingpin that doesn't own the pane's terminal changing nothing; the
+  hot path at one tmux call and no `ps`; the pushes; usage errors; status and
+  its check of kingpin's notify line, quoted or not, top-level only.
 - They pass on tmux 3.8 with bash 5.3 (Arch), and on tmux 3.5a with bash 3.2.57
   (`make test-bash32`, Alpine).
 - Pushes, with a stub curl: each state's title, message, priority and tags; AFK,
@@ -529,7 +582,7 @@ terminal, so a child agent changes nothing. The Pi and OpenCode plugins pass it.
   reaching EOF while the delivery waits. The config parser: comments, quotes,
   CRLF, unknown keys and bad values, and that the file never runs. AFK: each
   rule, with a stub `date` for the idle one.
-- `make mutate` breaks each of 208 rules once, and each turns its tests red.
+- `make mutate` breaks each of 232 rules once, and each turns its tests red.
 - hangman, end to end (2026-11-26): a real Claude Code 2.1.332 session (Haiku)
   in a private tmux server ran `hangman run`, from a hangman build with the
   `notify` setting, against a fake broker, with a 5 s Bash timeout and pushes
@@ -538,6 +591,18 @@ terminal, so a child agent changes nothing. The Pi and OpenCode plugins pass it.
   At 5 s Claude Code moved the call to the background and the agent ended its
   turn: no done, no push, still magenta. Approving released the hold within 120
   ms, Claude Code woke the agent, and the pane went done, with one done push.
+- kingpin, end to end (2026-12-08): a kingpin build with the `notify` setting,
+  with the fake claude and gh of its own test suite, run from an interactive
+  bash in a private tmux server with no client attached. A run to ready in the
+  console went running, then done, and its `exit` kept the done. The same run
+  in the full-screen view went done while the view stayed up; once the
+  window's attention was cleared, as a visit clears it, `q` turned the pane off.
+  Ctrl-C on the lead's turn went needs-input (`lead's turn stopped`), and Enter
+  went running again. During a `/takeover`, `pigeon state claude` with the
+  session's pid counted, as the session owned the terminal, and after it
+  kingpin's `running` came back. A kingpin built without the takeover's reset
+  went from off straight to done, and one whose view sent no `exit` kept the
+  done: both checks went red.
 - hax, end to end (2026-11-28): hax master (059d3ab), built from source, with
   its mock provider, started with `pigeon run hax` from an interactive bash in a
   private tmux server. The tap named hax's own pid, which led the terminal's

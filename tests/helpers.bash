@@ -12,7 +12,7 @@ PANE_CMD='sleep 100000'
 # window 0 ("w0") holds one pane, %0, in the directory demo-project. Called
 # from each suite's setup().
 pigeon_test_setup() {
-	unset TMUX TMUX_PANE PIGEON_DEBUG CLAUDE_PID CLAUDE_CONFIG_DIR PI_CODING_AGENT_DIR
+	unset TMUX TMUX_PANE PIGEON_DEBUG CLAUDE_PID CLAUDE_CONFIG_DIR PI_CODING_AGENT_DIR KINGPIN_CONFIG
 	export PIGEON_LOG=$BATS_TEST_TMPDIR/pigeon.log
 	export XDG_STATE_HOME=$BATS_TEST_TMPDIR/state
 	# Never your config: a test must not send a real push.

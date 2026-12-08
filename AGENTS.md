@@ -14,8 +14,9 @@ window) and shows a small marker while the agent works. While you are AFK, it
 also pushes a notification to your phone through [ntfy](https://ntfy.sh). Each
 notification method is a module, so a new one needs no change to the core.
 
-It supports Claude Code, Pi, OpenCode and hax, and hangman, whose client runs
-`pigeon hook hangman` through its `notify` setting. hax runs no hooks:
+It supports Claude Code, Pi, OpenCode and hax, and hangman and kingpin, which
+run `pigeon hook hangman` and `pigeon hook kingpin` through their `notify`
+settings. hax runs no hooks:
 `pigeon run hax` taps the pane's output for the state reports that hax
 writes to the terminal (OSC 7501). It was written to replace
 [tmux-agent-indicator](https://github.com/accessd/tmux-agent-indicator).
@@ -50,6 +51,7 @@ lib/panes.sh                     pigeon panes: the rows status prints too, the l
 lib/hooks/claude.sh              pigeon hook claude: a Claude Code payload to a state
 lib/hooks/hangman.sh             pigeon hook hangman: a hangman request held while it waits on the operator
 lib/hooks/hax.sh                 pigeon run hax, which execs hax with a tap on its pane, and pigeon hook hax, the tap
+lib/hooks/kingpin.sh             pigeon hook kingpin: a kingpin run's state, and kingpin's exit
 lib/install.sh                   pigeon install / uninstall, and the wiring checks status runs
 lib/config.sh                    the KEY=value config file, parsed and never sourced
 lib/afk.sh                       effective AFK (manual, detached, idle) and pigeon afk
@@ -143,6 +145,12 @@ docs/design/pigeon.md            the design, the premises measured, decisions ma
   hax. The tap acts only on `ESC ] 7501 ;` records, never on words, and
   passes `--pid` for every state but off, which can arrive after hax has
   handed the terminal back.
+- **kingpin reports its run, and its workers stay child agents.** kingpin's
+  `notify` runs `pigeon hook kingpin <event>` from the pane it runs in, and an
+  event counts only when `KINGPIN_PID` owns the pane's terminal. Its headless
+  workers' own events stay dropped (each has a process group of its own); a
+  `/takeover` session is in kingpin's group, so its events count. `exit` keeps
+  a done that nobody has seen, because kingpin's console exits as its run ends.
 - **Harness configs are edited through `pigeon_rewrite_json`.** It saves a copy
   first, writes a temp file beside the target, checks that jq parses it, and
   replaces the file in one step. Uninstall removes exactly what install
