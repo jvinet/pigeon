@@ -84,7 +84,7 @@ pigeon_status() {
 # client.toml with no notify, which only shows nothing. A notify that runs
 # another checkout is.
 pigeon_hangman_wiring() {
-	local file line prog link want=$1/bin/pigeon
+	local file line prog want=$1/bin/pigeon
 	file=${XDG_CONFIG_HOME:-$HOME/.config}/hangman/client.toml
 	if [ ! -f "$file" ]; then
 		printf 'hangman  not set up (%s)\n' "$file"
@@ -102,9 +102,22 @@ pigeon_hangman_wiring() {
 		return 0
 		;;
 	esac
-	# The program: the array's first string. A bare name is found on PATH.
+	# The program: the array's first string.
 	prog=${line#*\"}
-	prog=${prog%%\"*}
+	pigeon_notify_prog "${prog%%\"*}"
+	prog=$REPLY
+	if [ "$prog" != "$want" ]; then
+		printf "hangman  %s's notify runs %s, not this checkout's %s\n" "$file" "${prog:-a program not on PATH}" "$want"
+		return 1
+	fi
+	printf 'hangman  notify in %s runs this checkout\n' "$file"
+}
+
+# pigeon_notify_prog PROG: sets REPLY to the file a notify command's program
+# runs: a bare name found on PATH, with every symlink followed and its
+# directory made physical. Empty for a bare name that is not on PATH.
+pigeon_notify_prog() {
+	local prog=$1 link
 	case $prog in
 	*/*) ;;
 	*) prog=$(command -v "$prog") || prog="" ;;
@@ -119,9 +132,5 @@ pigeon_hangman_wiring() {
 	if [ -n "$prog" ] && [ -d "${prog%/*}" ]; then
 		prog=$(cd "${prog%/*}" && pwd -P)/${prog##*/}
 	fi
-	if [ "$prog" != "$want" ]; then
-		printf "hangman  %s's notify runs %s, not this checkout's %s\n" "$file" "${prog:-a program not on PATH}" "$want"
-		return 1
-	fi
-	printf 'hangman  notify in %s runs this checkout\n' "$file"
+	REPLY=$prog
 }
