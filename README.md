@@ -171,6 +171,10 @@ and the selected row is drawn in reverse video.)
   the agent that waits on you.
 - **It keeps up.** It reads the panes again every 2 seconds, and the selection
   stays on its pane while rows come and go.
+- **Each agent has one row**, even when its window is in more than one
+  session: a session group (`new-session -t`, which gives each client its own
+  current window), or a window linked into another session. The row names your
+  own session when that session has the window, and Enter keeps you in it.
 - **Each state shows in its tab's style**, from the look options above, and
   running, which has no tab color, in `@pigeon-running-style` (green). A tmux
   3.8 theme color (`themeyellow`, ...) shows as the terminal's own color of that

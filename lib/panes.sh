@@ -8,11 +8,13 @@
 # `read -t` takes no fraction.
 PIGEON_PANES_REFRESH=2
 
-# pigeon_panes_read: reads the panes that have an agent state or hold a
-# hangman request, in tmux's order, into PIGEON_PANE_COUNT and these arrays:
+# pigeon_panes_read [CLIENT]: reads the panes that have an agent state or
+# hold a hangman request, in tmux's order, into PIGEON_PANE_COUNT and these
+# arrays:
 #
 #   PIGEON_PANE_ID      %N
 #   PIGEON_PANE_WHERE   session:index
+#   PIGEON_PANE_TARGET  $S:@W.%N, the session, window and pane of WHERE
 #   PIGEON_PANE_WINDOW  the window's name
 #   PIGEON_PANE_AGENT   claude, pi, ...
 #   PIGEON_PANE_STATE   running, needs-input or done; needs-approval while it
@@ -21,30 +23,51 @@ PIGEON_PANES_REFRESH=2
 #                       "hangman CODES"
 #   PIGEON_PANE_ATTN    1 when its window has attention
 #
+# Each pane is read once. tmux lists a pane once for each session that has
+# its window: every session of a group (new-session -t), which share their
+# windows, and each session a window is linked into. Its row is the one in
+# CLIENT's session, when that session has the window, and otherwise the
+# first that tmux lists.
+#
 # One tmux call, whatever the number of panes: three list-panes, each with
 # its one free-text field last on the line, because session and window names
 # may hold the '|' that separates the rest. One list-panes with a format of
 # three lines would do, but tmux 3.5a prints a newline in a format as '_'.
+# With CLIENT, a list-clients comes first, for CLIENT's session.
 # Returns 1 when tmux doesn't answer or the three lists disagree.
 pigeon_panes_read() {
-	local filter='#{||:#{@pigeon-state},#{@pigeon-hold}}' out line id tag n=0 s=0 w=0 k c=0 codes entry state wait
-	local -a ids states agents attns holds waits wheres windows
+	local client=${1-} own="" filter='#{||:#{@pigeon-state},#{@pigeon-hold}}' out line id tag
+	local n=0 s=0 w=0 k c=0 j pn codes entry state wait
+	local -a cmd=() ids states agents attns holds waits sids wids wheres windows keep
 	PIGEON_PANE_COUNT=0
-	PIGEON_PANE_ID=() PIGEON_PANE_WHERE=() PIGEON_PANE_WINDOW=() PIGEON_PANE_AGENT=()
-	PIGEON_PANE_STATE=() PIGEON_PANE_WAIT=() PIGEON_PANE_ATTN=()
+	PIGEON_PANE_ID=() PIGEON_PANE_WHERE=() PIGEON_PANE_TARGET=() PIGEON_PANE_WINDOW=()
+	PIGEON_PANE_AGENT=() PIGEON_PANE_STATE=() PIGEON_PANE_WAIT=() PIGEON_PANE_ATTN=()
+	# list-clients gives each client's own session. display-message -c
+	# CLIENT -p doesn't: on tmux 3.8 it expanded #{session_id}, and even
+	# #{client_session}, for the client with the latest input, and for a
+	# client that had gone it named another (2026-12-10).
+	[ -z "$client" ] || cmd=(list-clients -F 'c|#{session_id}|#{client_name}' \;)
 	# -u: a person may run this outside tmux, where with no UTF-8 locale tmux
 	# prints each non-ASCII character as '_'.
-	out=$(tmux -u list-panes -a -f "$filter" \
+	out=$(tmux -u ${cmd[@]+"${cmd[@]}"} list-panes -a -f "$filter" \
 		-F '#{pane_id}|a|#{@pigeon-state}|#{@pigeon-agent}|#{@pigeon-attn}|#{@pigeon-hold}|#{@pigeon-wait}' \; \
-		list-panes -a -f "$filter" -F '#{pane_id}|s|#{session_name}:#{window_index}' \; \
+		list-panes -a -f "$filter" -F '#{pane_id}|s|#{session_id}|#{window_id}|#{session_name}:#{window_index}' \; \
 		list-panes -a -f "$filter" -F '#{pane_id}|w|#{window_name}' 2>/dev/null) || return 1
 	while IFS= read -r line; do
 		case $line in
 		%[0-9]*'|'[asw]'|'*) ;;
 		*)
-			# A wait set by hand can hold a newline, which Pigeon's own
-			# writes never do. Its rest goes back on its row.
-			if [ "$n" -gt 0 ] && [ "$s" -eq 0 ]; then
+			if [ "$n" -eq 0 ]; then
+				# Before the first pane, list-clients' lines.
+				case $line in
+				'c|'*)
+					line=${line#c|}
+					[ "${line#*|}" != "$client" ] || own=${line%%|*}
+					;;
+				esac
+			elif [ "$s" -eq 0 ]; then
+				# A wait set by hand can hold a newline, which Pigeon's
+				# own writes never do. Its rest goes back on its row.
 				waits[n - 1]="${waits[n - 1]} $line"
 			fi
 			continue
@@ -67,7 +90,10 @@ pigeon_panes_read() {
 			;;
 		s)
 			[ "${ids[s]-}" = "$id" ] || return 1
-			wheres[s]=$line
+			pigeon_fields "$line" 3
+			sids[s]=${PIGEON_FIELDS[0]}
+			wids[s]=${PIGEON_FIELDS[1]}
+			wheres[s]=${PIGEON_FIELDS[2]}
 			s=$((s + 1))
 			;;
 		w)
@@ -80,8 +106,22 @@ pigeon_panes_read() {
 $out
 EOF
 	[ "$s" -eq "$n" ] && [ "$w" -eq "$n" ] || return 1
+	# keep[N]: the line kept for pane %N.
 	k=0
 	while [ "$k" -lt "$n" ]; do
+		pn=${ids[k]#%}
+		j=${keep[pn]-}
+		if [ -z "$j" ] || { [ "${sids[k]}" = "$own" ] && [ "${sids[j]}" != "$own" ]; }; then
+			keep[pn]=$k
+		fi
+		k=$((k + 1))
+	done
+	k=0
+	while [ "$k" -lt "$n" ]; do
+		if [ "${keep[${ids[k]#%}]}" != "$k" ]; then
+			k=$((k + 1))
+			continue
+		fi
 		codes=""
 		pigeon_live_holds "${holds[k]}"
 		for entry in $REPLY; do
@@ -97,6 +137,7 @@ EOF
 			fi
 			PIGEON_PANE_ID[c]=${ids[k]}
 			PIGEON_PANE_WHERE[c]=${wheres[k]}
+			PIGEON_PANE_TARGET[c]=${sids[k]}:${wids[k]}.${ids[k]}
 			pigeon_clean_text "${windows[k]}"
 			PIGEON_PANE_WINDOW[c]=$REPLY
 			PIGEON_PANE_AGENT[c]=${agents[k]}
@@ -163,7 +204,7 @@ pigeon_panes_cmd() {
 		pigeon_panes_ui "$client"
 		return
 	fi
-	if ! pigeon_panes_read; then
+	if ! pigeon_panes_read "$client"; then
 		printf 'pigeon panes: no tmux server%s\n' "${TMUX:+ at ${TMUX%%,*}}" >&2
 		return 1
 	fi
@@ -186,7 +227,7 @@ pigeon_panes_popup() {
 		return 1
 		;;
 	esac
-	pigeon_panes_read || PIGEON_PANE_COUNT=0
+	pigeon_panes_read "$client" || PIGEON_PANE_COUNT=0
 	pigeon_panes_layout 0
 	# The border takes two columns and two rows.
 	w=$((PIGEON_PANES_WIDTH + 2))
@@ -209,10 +250,13 @@ PIGEON_PANES_TOP=0
 
 # pigeon_panes_ui CLIENT: the list. It reads the rows every
 # PIGEON_PANES_REFRESH seconds and draws them, the selection following its
-# pane. Up and Down, or k and j, move; Enter moves the client to the selected
-# pane and ends; q or Esc ends.
+# pane. Up and Down, or k and j, move; Enter moves CLIENT to the selected
+# pane and ends; q or Esc ends. With no CLIENT, the client tmux picks when
+# the list starts: the one that views the pane the list runs in.
 pigeon_panes_ui() {
 	local client=$1 key rest t0 read_at=-100 esc_wait=1
+	# Named now, so the rows name its session (pigeon_panes_read).
+	[ -n "$client" ] || client=$(tmux display-message -p '#{client_name}' 2>/dev/null)
 	# bash 3.2 takes whole seconds, so there a lone Esc ends a second later.
 	[ "${BASH_VERSINFO[0]}" -lt 4 ] || esc_wait=0.05
 	PIGEON_PANES_TTY=$(stty -g 2>/dev/null)
@@ -225,7 +269,7 @@ pigeon_panes_ui() {
 	pigeon_panes_styles
 	while :; do
 		if [ $((SECONDS - read_at)) -ge "$PIGEON_PANES_REFRESH" ]; then
-			pigeon_panes_read || PIGEON_PANE_COUNT=0
+			pigeon_panes_read "$client" || PIGEON_PANE_COUNT=0
 			pigeon_panes_select
 			read_at=$SECONDS
 		fi
@@ -331,16 +375,15 @@ pigeon_panes_move() {
 	PIGEON_PANES_SEL_ID=${PIGEON_PANE_ID[i]-}
 }
 
-# pigeon_panes_go CLIENT: moves CLIENT, or the client tmux picks, to the
-# selected pane: its session, its window, and the pane. -Z keeps a zoomed
-# window zoomed, as choose-tree does.
+# pigeon_panes_go CLIENT: moves CLIENT to the selected pane: the session its
+# row names, its window, and the pane. -Z keeps a zoomed window zoomed, as
+# choose-tree does. The target names the session because a pane id alone
+# names no session: for a pane in a session group, tmux takes the session
+# with the latest activity, which can be another client's.
 pigeon_panes_go() {
-	[ -n "$PIGEON_PANES_SEL_ID" ] || return 1
-	if [ -n "$1" ]; then
-		tmux switch-client -c "$1" -Z -t "$PIGEON_PANES_SEL_ID" 2>/dev/null
-	else
-		tmux switch-client -Z -t "$PIGEON_PANES_SEL_ID" 2>/dev/null
-	fi
+	local target=${PIGEON_PANE_TARGET[PIGEON_PANES_SEL]-}
+	[ -n "$1" ] && [ -n "$target" ] || return 1
+	tmux switch-client -c "$1" -Z -t "$target" 2>/dev/null
 }
 
 # pigeon_panes_fit TEXT WIDTH: sets REPLY to TEXT cut to WIDTH characters,

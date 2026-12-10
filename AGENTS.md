@@ -103,6 +103,11 @@ docs/design/pigeon.md            the design, the premises measured, decisions ma
   - tmux 3.5a prints a newline in a `-F` format as `_`, so a reply with more
     than one free-text field takes one `list-panes` per field, chained with
     `\;` in one call (`pigeon_panes_read`).
+  - A pane id names no session. `list-panes -a` lists a pane once for each
+    session that has its window (each session of a group, each session a
+    window is linked into), and `switch-client -t %N` takes the one with the
+    latest activity, which can be another client's (V20). The panes list keeps
+    one row per pane, and Enter targets `$S:@W.%N`.
   - A command run in a popup can't tell which client shows it: tmux's
     "current client" there is the one with the latest input (V10).
     `display-popup` expands neither its command nor its `-e` values, so the

@@ -94,6 +94,16 @@ client_on() {
 	[ "$(client_pane "$1")" = "$2" ]
 }
 
+# client_session CLIENT: the session CLIENT is attached to.
+client_session() {
+	tmux list-clients -F '#{client_name} #{client_session}' | awk -v c="$1" '$1 == c { print $2 }'
+}
+
+# rows_of PANE: how many rows of the list show PANE.
+rows_of() {
+	list_screen | grep -cE "^ $1 "
+}
+
 # attach_second_viewer SESSION: attaches a second real client, beside
 # attach_viewer's, to SESSION.
 attach_second_viewer() {
@@ -183,6 +193,32 @@ type_in() {
 	tmux set-option -p -t "$p" @pigeon-hold " $dead-DEAD"
 	run "$PIGEON" panes
 	[ "$output" = "(no pane has an agent state)" ]
+}
+
+@test "panes lists a pane once, though its window is in more than one session" {
+	p=$(new_window w1)
+	pstate "$p" claude done
+	# s2 shares s's windows (a session group), and t has w1 linked in.
+	tmux new-session -d -t s -s s2
+	tmux new-session -d -s t -n t0 -c "$PANE_DIR" "$PANE_CMD"
+	tmux link-window -d -s s:1 -t t:5
+	[ "$(tmux list-panes -a -F '#{pane_id}' | grep -cx "$p")" -eq 3 ]
+	run "$PIGEON" panes
+	[ "$status" -eq 0 ]
+	[ "${#lines[@]}" -eq 1 ]
+	# With no client, the first session tmux lists.
+	[[ ${lines[0]} == "$p "*"s:1 "*"w1"*"claude"*"done"* ]]
+}
+
+@test "panes --client, printed, names that client's session for a pane in its group" {
+	p=$(new_window w1)
+	pstate "$p" claude done
+	tmux new-session -d -t s -s s2
+	attach_viewer s2
+	run "$PIGEON" panes --client "$(viewer_client v)"
+	[ "$status" -eq 0 ]
+	[ "${#lines[@]}" -eq 1 ]
+	[[ ${lines[0]} == "$p "*"s2:1 "*"w1"* ]]
 }
 
 @test "panes with an unknown argument exits 2 with its usage" {
@@ -283,6 +319,48 @@ type_in() {
 	press Enter
 	wait_for "client 2 on $p" client_on "$c2" "$p"
 	[ "$(client_pane "$c1")" = %0 ]
+}
+
+@test "in a session group, a pane's one row names the client's session, and Enter keeps the client there" {
+	# Client 1 views s; client 2 views s2, which shares s's windows. The
+	# sessions of a group keep their own current window, so a client that
+	# Enter moved into s would move client 1 too.
+	attach_viewer
+	tmux new-session -d -t s -s s2
+	attach_second_viewer s2
+	c1=$(viewer_client v)
+	c2=$(viewer_client v2)
+	p=$(new_window w1)
+	pstate "$p" claude needs-input --wait x
+	# Client 1 has the latest input, so for the pane id alone tmux takes s,
+	# the session with the latest activity.
+	type_in v x
+	wait_for "client 1's input" pane_shows %0 x
+	open_list --client "$c2"
+	wait_for "$p selected" selected_is "$p"
+	[ "$(rows_of "$p")" -eq 1 ]
+	row_shows "$p" "s2:1"
+	press Enter
+	wait_for "client 2 on $p" client_on "$c2" "$p"
+	[ "$(client_session "$c2")" = s2 ]
+	[ "$(client_pane "$c1")" = %0 ]
+}
+
+@test "without --client, the rows name the session of the client tmux picks" {
+	# The only client views s2, of the group s and s2, and the list runs in
+	# a window of both. The first session listed is s.
+	tmux new-session -d -t s -s s2
+	attach_viewer s2
+	c=$(viewer_client v)
+	p=$(new_window w1)
+	pstate "$p" claude done
+	open_list
+	wait_for "$p selected" selected_is "$p"
+	[ "$(rows_of "$p")" -eq 1 ]
+	row_shows "$p" "s2:1"
+	press Enter
+	wait_for "the client on $p" client_on "$c" "$p"
+	[ "$(client_session "$c")" = s2 ]
 }
 
 @test "q and Esc end the list and give the terminal back" {
