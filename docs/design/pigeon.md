@@ -664,6 +664,18 @@ line starts with its pane id, and the three lists must agree.
   Pigeon's own writes never hold one.
 - A hold whose client has died is dropped (`kill -0`), as `pigeon status` did
   before.
+- **Each pane gets one row** (V20). `list-panes -a` lists a pane once for each
+  session that has its window: every session of a group (`new-session -t`),
+  which share their windows, and each session a window is linked into. Until
+  2026-12-10 the list showed each of them as a row. With two clients on a group
+  of two, every agent was listed twice, the second copy named a session Enter
+  never went to, and the selection jumped back to the first copy at every read,
+  because it follows the pane id. The row kept is the one in the client's own
+  session (from a `list-clients` at the head of the same tmux call), and
+  otherwise the first one tmux lists. `pigeon status` has no client, so it shows
+  the first. `display-message -c CLIENT -p` can't name the client's session:
+  on 3.8 it expanded `#{session_id}` and `#{client_session}` for the client with
+  the latest input, and for a client that had gone it named another.
 - With 10 agent panes, `pigeon status` went from 35 tmux calls and 114 ms to 6
   calls and 39 ms, with the same rows. `pigeon panes`, piped, takes one call and
   12 ms (2026-11-26).
@@ -677,11 +689,17 @@ line starts with its pane id, and the three lists must agree.
 - At the first read it selects the pane that most needs you, in the tabs'
   precedence (needs-input, needs-approval, done, running). Among panes in one
   state, one whose window has attention comes first.
-- Up and Down, or k and j, move. Enter runs `switch-client -Z -t %N`, which
-  selects the pane's session, window and pane in one call, and the list ends.
-  This is choose-tree's own default, and `-Z` keeps a zoomed window zoomed. The
-  visit hooks then clear the window's attention, as for any visit. q or Esc ends
-  the list.
+- Up and Down, or k and j, move. Enter runs `switch-client -c CLIENT -Z -t
+  '$S:@W.%N'`, which selects the row's session, the window and the pane in one
+  call, and the list ends. `-Z` keeps a zoomed window zoomed, as choose-tree
+  does. The target names the session because `%N` alone names none: for a pane
+  in a group, tmux takes the session with the latest activity, and moved a
+  client into another client's session (V20). The visit hooks then clear the
+  window's attention, as for any visit. q or Esc ends the list.
+- Without `--client`, the list names the client tmux picks when it starts
+  (`display-message -p '#{client_name}'`), the one that views the pane the
+  list runs in. That is the client a bare `switch-client` would move, and the
+  rows can then name its session.
 - Each state shows in its tab's style. Running, which has no tab color, shows in
   `@pigeon-running-style` (default `bg=green,fg=black`), which only the list
   uses. `pigeon_style_sgr` turns a tmux style into an SGR sequence. It knows the
@@ -754,6 +772,7 @@ Each is measured before anything is built on it.
 | V17 | A pipe-pane command reaches the shell as it was written                                                                                 | hax                | **Doesn't hold** (tmux 3.8 and 3.5a, 2026-11-28). tmux runs it through strftime, then expands it as a format: a value written `%H` arrived as the hour on both, and `%%H` as `%H`. With `'%0'` in the command, a pane's id, tmux 3.5a on musl ran nothing at all; glibc passed it through. So the tap command doubles each `%` as well as each `#`                                                                                                             |
 | V18 | kingpin, run from a shell in a pane, owns the pane's terminal as its foreground group, and so does a session its `/takeover` opens      | kingpin            | **Holds** (kingpin with `notify`, 2026-12-08): from an interactive bash in a private tmux server, every event with kingpin's pid counted; during a `/takeover`, `pigeon state claude` with the session's pid counted too. A change takes 22 ms at p50 and 31 ms at p95. See below                                                                                                                                                                              |
 | V19 | A pane target's format reads its window's `@pigeon-attn`                                                                                | kingpin            | **Holds** (tmux 3.8 and 3.5a, 2026-12-08). `display-message -p -t %N '#{@pigeon-attn}'` read `1` while the window's option was set, and nothing once it was unset; the exit tests pass on both                                                                                                                                                                                                                                                                 |
+| V20 | A pane id names one row of `list-panes -a`, and one session for `switch-client`                                                         | The panes list     | **Doesn't hold** (tmux 3.8, 2026-12-10; the suites that pin it pass on 3.5a). With sessions g1 and g2 grouped (`new-session -t g1 -s g2`), `list-panes -a` listed each of their panes twice, under `$0` and `$1`. With client 1 on g1 and client 2 on g2, after client 1's input, `switch-client -c CLIENT2 -Z -t %2` moved client 2 into g1, and so moved client 1's view to `%2` as well. `-t '$1:@2.%2'` kept client 2 in g2. `list-clients -F '#{session_id}'` gave each client's own session. Through the popup, the client that presses Enter has the latest input, so its own session won there. See _The panes list_ |
 
 **V18, measured** end to end, with a kingpin build that has the `notify`
 setting and the fake claude and gh of kingpin's own test suite, each run from an
