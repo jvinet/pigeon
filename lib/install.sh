@@ -1,9 +1,9 @@
 # shellcheck shell=bash
 # `pigeon install` and `pigeon uninstall`: wire Pigeon into each harness, and
-# take it out again. Each edits one file. It saves a copy in
-# $PIGEON_STATE_DIR/backups first, and replaces the file in one step, only
-# after jq has parsed the new version. Uninstall removes exactly what install
-# added.
+# take it out again. For Claude Code and Pi, each edits one file. It saves a
+# copy in $PIGEON_STATE_DIR/backups first, and replaces the file in one step,
+# only after jq has parsed the new version. For OpenCode, install makes one
+# symlink. Uninstall removes exactly what install added.
 
 PIGEON_HARNESSES="claude pi opencode hax"
 : "${PIGEON_STATE_DIR:=${XDG_STATE_HOME:-$HOME/.local/state}/pigeon}"
@@ -268,76 +268,94 @@ pigeon_pi_wiring() {
 	printf 'pi       installed in %s, from this checkout\n' "$file"
 }
 
-# OpenCode 2: integrations/opencode, a TUI plugin directory, linked as
-# plugins/pigeon in OpenCode's config directory, so no JSONC file is edited.
-# The link is Pigeon's when its target ends in /integrations/opencode, from any
+# A harness may load a directory of this checkout, integrations/NAME, through a
+# symlink in a directory of its own, so no config file is edited.
+# The link is Pigeon's when its target ends in /integrations/NAME, from any
 # checkout, so installing from a new one replaces a stale link, even a
 # dangling one.
 
-pigeon_opencode_link() {
-	printf '%s/opencode/plugins/pigeon\n' "${XDG_CONFIG_HOME:-$HOME/.config}"
+# pigeon_link_exists LINK: true when anything is there, even a dangling link.
+pigeon_link_exists() {
+	[ -e "$1" ] || [ -L "$1" ]
 }
 
-# pigeon_opencode_ours LINK: true when LINK is a symlink to some checkout's
-# integrations/opencode.
-pigeon_opencode_ours() {
-	[ -L "$1" ] || return 1
-	case $(readlink "$1") in
-	*/integrations/opencode | */integrations/opencode/) return 0 ;;
+# pigeon_link_ours NAME LINK: true when LINK is a symlink to some checkout's
+# integrations/NAME.
+pigeon_link_ours() {
+	[ -L "$2" ] || return 1
+	case $(readlink "$2") in
+	*/integrations/"$1" | */integrations/"$1"/) return 0 ;;
 	esac
 	return 1
 }
 
-pigeon_install_opencode() {
-	local link target
-	link=$(pigeon_opencode_link)
-	target=$(pigeon_checkout)/integrations/opencode
-	if { [ -e "$link" ] || [ -L "$link" ]; } && ! pigeon_opencode_ours "$link"; then
-		printf 'opencode: %s exists and is not Pigeon'"'"'s; left as it is\n' "$link" >&2
+# pigeon_link_install NAME LINK: makes LINK point at this checkout's
+# integrations/NAME, and says so.
+pigeon_link_install() {
+	local name=$1 link=$2 target
+	target=$(pigeon_checkout)/integrations/$name
+	if pigeon_link_exists "$link" && ! pigeon_link_ours "$name" "$link"; then
+		printf '%s: %s exists and is not Pigeon'"'"'s; left as it is\n' "$name" "$link" >&2
 		return 1
 	fi
 	mkdir -p "${link%/*}" || return 1
 	# -n replaces the link itself rather than following it into a directory.
 	ln -sfn "$target" "$link" || return 1
-	printf 'opencode: %s -> %s\n' "$link" "$target"
+	printf '%s: %s -> %s\n' "$name" "$link" "$target"
+}
+
+# pigeon_link_uninstall NAME LINK: removes LINK if it is Pigeon's.
+pigeon_link_uninstall() {
+	local name=$1 link=$2
+	if ! pigeon_link_exists "$link"; then
+		printf '%s: nothing to remove; %s does not exist\n' "$name" "$link"
+		return 0
+	fi
+	if ! pigeon_link_ours "$name" "$link"; then
+		printf '%s: %s is not Pigeon'"'"'s; left as it is\n' "$name" "$link" >&2
+		return 1
+	fi
+	rm -f "$link" || return 1
+	printf '%s: removed %s\n' "$name" "$link"
+}
+
+# pigeon_link_wiring NAME LINK: one line for `pigeon status`. Returns 1 when
+# LINK leads to another checkout, or is something that isn't Pigeon's.
+pigeon_link_wiring() {
+	local name=$1 link=$2 have
+	if ! pigeon_link_exists "$link"; then
+		printf '%-8s not installed (%s)\n' "$name" "$link"
+		return 0
+	fi
+	if ! pigeon_link_ours "$name" "$link"; then
+		printf '%-8s %s is not Pigeon'"'"'s plugin\n' "$name" "$link"
+		return 1
+	fi
+	have=$(readlink "$link")
+	if [ "${have%/}" != "$(pigeon_checkout)/integrations/$name" ]; then
+		printf '%-8s %s links another checkout: %s; run: pigeon install %s\n' "$name" "$link" "$have" "$name"
+		return 1
+	fi
+	printf '%-8s installed as %s, from this checkout\n' "$name" "$link"
+}
+
+# OpenCode 2: a TUI plugin directory, linked as plugins/pigeon in OpenCode's
+# config directory.
+pigeon_opencode_link() {
+	printf '%s/opencode/plugins/pigeon\n' "${XDG_CONFIG_HOME:-$HOME/.config}"
+}
+
+pigeon_install_opencode() {
+	pigeon_link_install opencode "$(pigeon_opencode_link)" || return 1
 	printf '          OpenCode loads it when its service starts: run opencode service restart, or quit every OpenCode\n'
 }
 
 pigeon_uninstall_opencode() {
-	local link
-	link=$(pigeon_opencode_link)
-	if ! { [ -e "$link" ] || [ -L "$link" ]; }; then
-		printf 'opencode: nothing to remove; %s does not exist\n' "$link"
-		return 0
-	fi
-	if ! pigeon_opencode_ours "$link"; then
-		printf 'opencode: %s is not Pigeon'"'"'s; left as it is\n' "$link" >&2
-		return 1
-	fi
-	rm -f "$link" || return 1
-	printf 'opencode: removed %s\n' "$link"
+	pigeon_link_uninstall opencode "$(pigeon_opencode_link)"
 }
 
-# pigeon_opencode_wiring: one line for `pigeon status` on OpenCode's plugin.
-# Returns 1 when it links another checkout, or something that isn't Pigeon's.
 pigeon_opencode_wiring() {
-	local link want have
-	link=$(pigeon_opencode_link)
-	want=$(pigeon_checkout)/integrations/opencode
-	if ! { [ -e "$link" ] || [ -L "$link" ]; }; then
-		printf 'opencode not installed (%s)\n' "$link"
-		return 0
-	fi
-	if ! pigeon_opencode_ours "$link"; then
-		printf 'opencode %s is not Pigeon'"'"'s plugin\n' "$link"
-		return 1
-	fi
-	have=$(readlink "$link")
-	if [ "${have%/}" != "$want" ]; then
-		printf 'opencode %s links another checkout: %s; run: pigeon install opencode\n' "$link" "$have"
-		return 1
-	fi
-	printf 'opencode installed as %s, from this checkout\n' "$link"
+	pigeon_link_wiring opencode "$(pigeon_opencode_link)"
 }
 
 # hax runs no hooks and has no config to edit. Pigeon follows a hax that
