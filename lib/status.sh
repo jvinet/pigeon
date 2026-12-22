@@ -11,6 +11,7 @@ pigeon_status() {
 	pigeon_pi_wiring || ok=1
 	pigeon_opencode_wiring || ok=1
 	pigeon_hax_wiring || ok=1
+	pigeon_maki_wiring || ok=1
 	pigeon_hangman_wiring "$root" || ok=1
 	pigeon_kingpin_wiring "$root" || ok=1
 	if ! command -v jq >/dev/null 2>&1; then

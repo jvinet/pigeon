@@ -412,7 +412,7 @@ command_is() { [ "$(opt "$1" pane_current_command)" = "$2" ]; }
 	run "$PIGEON" help
 	[[ $output == *"run hax [ARGS]"* ]]
 	[[ $output == *"hook hax PID"* ]]
-	[[ $output == *"install <claude|pi|opencode|hax|all>"* ]]
+	[[ $output == *"install <claude|pi|opencode|hax|maki|all>"* ]]
 }
 
 @test "reset leaves the name of a tap that is still open" {

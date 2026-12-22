@@ -51,8 +51,13 @@ test-pi: ## Test the Pi extension: unit tests, then a real Pi with a faux model 
 test-opencode: ## Test the OpenCode plugin against a fake TUI plugin context (needs node)
 	node --preserve-symlinks --disable-warning=MODULE_TYPELESS_PACKAGE_JSON integrations/opencode/test/unit.mjs
 
+.PHONY: test-maki
+test-maki: ## Test the maki package: unit tests, then a real maki with a stub model (needs lua, node and maki)
+	lua integrations/maki/test/unit.lua
+	node integrations/maki/test/run.mjs
+
 .PHONY: mutate
-mutate: ## Break each rule once and check that its tests go red (needs python3)
+mutate: ## Break each rule once and check that its tests go red (needs python3, node and lua)
 	python3 tests/mutate.py
 
 .PHONY: check

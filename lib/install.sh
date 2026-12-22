@@ -2,10 +2,10 @@
 # `pigeon install` and `pigeon uninstall`: wire Pigeon into each harness, and
 # take it out again. For Claude Code and Pi, each edits one file. It saves a
 # copy in $PIGEON_STATE_DIR/backups first, and replaces the file in one step,
-# only after jq has parsed the new version. For OpenCode, install makes one
-# symlink. Uninstall removes exactly what install added.
+# only after jq has parsed the new version. For OpenCode and maki, install makes
+# one symlink. Uninstall removes exactly what install added.
 
-PIGEON_HARNESSES="claude pi opencode hax"
+PIGEON_HARNESSES="claude pi opencode hax maki"
 : "${PIGEON_STATE_DIR:=${XDG_STATE_HOME:-$HOME/.local/state}/pigeon}"
 
 # A Claude Code hook entry is Pigeon's when its command runs bin/pigeon hook
@@ -35,9 +35,9 @@ pigeon_install_cmd() {
 	local action=$1 which=${2-} h rc=0
 	case $which in
 	all) which=$PIGEON_HARNESSES ;;
-	claude | pi | opencode | hax) ;;
+	claude | pi | opencode | hax | maki) ;;
 	*)
-		printf 'usage: pigeon %s <claude|pi|opencode|hax|all>\n' "$action" >&2
+		printf 'usage: pigeon %s <claude|pi|opencode|hax|maki|all>\n' "$action" >&2
 		return 2
 		;;
 	esac
@@ -268,8 +268,8 @@ pigeon_pi_wiring() {
 	printf 'pi       installed in %s, from this checkout\n' "$file"
 }
 
-# A harness may load a directory of this checkout, integrations/NAME, through a
-# symlink in a directory of its own, so no config file is edited.
+# OpenCode and maki each load a directory of this checkout, integrations/NAME,
+# through a symlink in a directory of their own, so no config file is edited.
 # The link is Pigeon's when its target ends in /integrations/NAME, from any
 # checkout, so installing from a new one replaces a stale link, even a
 # dangling one.
@@ -356,6 +356,31 @@ pigeon_uninstall_opencode() {
 
 pigeon_opencode_wiring() {
 	pigeon_link_wiring opencode "$(pigeon_opencode_link)"
+}
+
+# maki: a package placed by hand, in a group of its own (pack/pigeon) in maki's
+# data directory. maki grants it what its plugin.toml asks for, and loads it at
+# each start.
+pigeon_maki_link() {
+	printf '%s/maki/site/pack/pigeon/start/pigeon\n' "${XDG_DATA_HOME:-$HOME/.local/share}"
+}
+
+pigeon_install_maki() {
+	pigeon_link_install maki "$(pigeon_maki_link)" || return 1
+	printf '      a maki that runs now loads it on /reload\n'
+}
+
+pigeon_uninstall_maki() {
+	local link
+	link=$(pigeon_maki_link)
+	pigeon_link_uninstall maki "$link" || return 1
+	# The group was install's, and goes too, unless something else is in it.
+	rmdir "${link%/*}" "${link%/*/*}" 2>/dev/null
+	return 0
+}
+
+pigeon_maki_wiring() {
+	pigeon_link_wiring maki "$(pigeon_maki_link)"
 }
 
 # hax runs no hooks and has no config to edit. Pigeon follows a hax that

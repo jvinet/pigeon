@@ -99,16 +99,18 @@ $EXT" ]
 	exts "$BATS_TEST_TMPDIR/dotfiles/settings.json" | grep -qxF "$EXT"
 }
 
-@test "install all wires Claude Code, Pi and OpenCode, and uninstall all unwires them" {
+@test "install all wires Claude Code, Pi, OpenCode and maki, and uninstall all unwires them" {
 	run "$PIGEON" install all
 	[ "$status" -eq 0 ]
 	[[ $output == *"claude: 10 hooks"* ]]
 	[[ $output == *"pi: $SETTINGS loads $EXT"* ]]
 	[[ $output == *"opencode: $XDG_CONFIG_HOME/opencode/plugins/pigeon -> "* ]]
+	[[ $output == *"maki: $XDG_DATA_HOME/maki/site/pack/pigeon/start/pigeon -> "* ]]
 	run "$PIGEON" uninstall all
 	[ "$status" -eq 0 ]
 	diff <(jq -S . "$ORIGINAL") <(jq -S . "$SETTINGS")
 	[ ! -L "$XDG_CONFIG_HOME/opencode/plugins/pigeon" ]
+	[ ! -L "$XDG_DATA_HOME/maki/site/pack/pigeon/start/pigeon" ]
 }
 
 @test "status says whether Pi loads this checkout's extension" {

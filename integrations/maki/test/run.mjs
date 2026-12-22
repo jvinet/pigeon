@@ -1,0 +1,373 @@
+// End-to-end test of integrations/maki in a real maki, each in a pane of a
+// private tmux server. `pigeon install maki` links the package into a private
+// data directory, this checkout's bin/pigeon takes its calls, and a stub in
+// this process plays the model, so nothing reaches a real one.
+//
+// Pigeon's debug log has every change of a pane's state, in order, so a case
+// compares the whole sequence and can't miss one. Each step waits for a state
+// (a logged change, a text on maki's screen), never for an interval.
+//
+//   node integrations/maki/test/run.mjs     (make test-maki runs it)
+//
+// MAKI_BIN names the maki binary (default: maki on PATH).
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+const makiBin = process.env.MAKI_BIN || "maki";
+// They bound a broken build; no verdict depends on them.
+const CASE_DEADLINE_MS = 30_000;
+const EXIT_DEADLINE_MS = 5_000;
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pigeon-maki-test-"));
+const mkdir = (name) => {
+	const dir = path.join(tmp, name);
+	fs.mkdirSync(dir);
+	return dir;
+};
+const work = mkdir("work");
+const log = path.join(tmp, "pigeon.log");
+
+// What the stub says after a tool call, and in an error, which no call to
+// Pigeon may repeat.
+const READ_IT = "read the result";
+const SECRET = "the server's own words";
+
+/**
+ * The model. The last line of the last user message says what it does:
+ *   bash CMD     asks for a bash call
+ *   server CMD   asks for a bash call in the background
+ *   batch CMD    asks for the same in a batch, after a call that ends
+ *   hold         starts a reply, and never ends it
+ *   fail STATUS  refuses the request
+ * It replies to anything else, and to a tool's result, with a line of text.
+ */
+let calls = 0;
+let paused;
+const model = http.createServer((req, res) => {
+	let body = "";
+	req.on("data", (d) => (body += d));
+	req.on("end", async () => {
+		await paused;
+		const json = (o) => res.setHeader("content-type", "application/json").end(JSON.stringify(o));
+		if (req.url.startsWith("/v1/models")) return json({ object: "list", data: [{ id: "stub", object: "model" }] });
+		if (!req.url.startsWith("/v1/chat/completions")) return res.writeHead(404).end("{}");
+		const { messages } = JSON.parse(body);
+		const text = (c) => (typeof c === "string" ? c : (c ?? []).map((p) => p.text ?? "").join("\n"));
+		const said = text(messages.findLast((m) => m.role === "user")?.content).trim().split("\n").pop().trim();
+		const afterTool = messages.at(-1).role === "tool";
+		const [, verb, arg] = (!afterTool && /^(bash|server|batch|hold|fail) ?(.*)$/.exec(said)) || [];
+		if (verb === "fail") {
+			res.statusCode = Number(arg);
+			return json({ error: { message: SECRET, type: "invalid_request_error" } });
+		}
+		res.setHeader("content-type", "text/event-stream");
+		const send = (delta, finish_reason = null) =>
+			res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] })}\n\n`);
+		if (verb === "hold") return send({ role: "assistant", content: "holding" });
+		if (verb) {
+			const bash = { command: arg, description: "a stub's command", background: verb !== "bash" || undefined };
+			const quick = { tool: "bash", parameters: { command: "true", description: "a call that ends" } };
+			const [name, args] = verb === "batch" ? ["batch", { tool_calls: [quick, { tool: "bash", parameters: bash }] }] : ["bash", bash];
+			const call = { index: 0, id: `call_${++calls}`, type: "function" };
+			send({ role: "assistant", tool_calls: [{ ...call, function: { name, arguments: JSON.stringify(args) } }] });
+			send({}, "tool_calls");
+		} else {
+			send({ role: "assistant", content: afterTool ? READ_IT : "a reply" });
+			send({}, "stop");
+		}
+		res.end("data: [DONE]\n\n");
+	});
+});
+await new Promise((resolve) => model.listen(0, "127.0.0.1", resolve));
+
+/**
+ * Makes the model wait before it replies, until the function this returns is
+ * called. maki compares its status once per frame, so on a busy machine a
+ * status that lasts no longer than a stub takes to reply may never show.
+ */
+const pause = () => {
+	let resume;
+	paused = new Promise((resolve) => (resume = resolve));
+	return resume;
+};
+
+const env = {
+	PATH: process.env.PATH,
+	LANG: "en_US.UTF-8",
+	TERM: "xterm-256color",
+	SHELL: "/bin/sh",
+	HOME: mkdir("home"),
+	XDG_CONFIG_HOME: mkdir("config"),
+	XDG_DATA_HOME: mkdir("data"),
+	XDG_STATE_HOME: mkdir("state"),
+	XDG_CACHE_HOME: mkdir("cache"),
+	LLAMA_CPP_HOST: `http://127.0.0.1:${model.address().port}`,
+	// Whatever else maki asks for ends at a proxy that nobody runs.
+	HTTP_PROXY: "http://127.0.0.1:9",
+	HTTPS_PROXY: "http://127.0.0.1:9",
+	NO_PROXY: "127.0.0.1",
+	PIGEON_LOG: log,
+	PIGEON_DEBUG: "1",
+	PIGEON_CONFIG: path.join(tmp, "no-config"),
+};
+const run = (file, ...args) => execFileSync(file, args, { env, cwd: work, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+const tmux = (...args) => run("tmux", "-u", "-S", path.join(tmp, "tmux"), ...args).trimEnd();
+
+process.on("exit", () => {
+	try {
+		tmux("kill-server");
+	} catch {
+		// It never started.
+	}
+	fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
+});
+for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => process.exit(1));
+
+const logLines = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n") : []);
+
+/** A maki in a pane of its own, and the changes of state the case expects of it. */
+class Maki {
+	want = [];
+	deadline = Date.now() + CASE_DEADLINE_MS;
+
+	constructor(...args) {
+		// The pane still shows what an agent that was killed left there.
+		this.pane = tmux(
+			...["new-window", "-P", "-F", "#{pane_id}", "-c", work, makiBin, "-m", "llama-cpp/stub", ...args],
+			...[";", "set-option", "-p", "@pigeon-state", "running", ";", "set-option", "-p", "@pigeon-agent", "killed"],
+		);
+	}
+
+	get(format) {
+		return tmux("display-message", "-p", "-t", this.pane, format);
+	}
+
+	screen() {
+		return tmux("capture-pane", "-p", "-t", this.pane);
+	}
+
+	/** Every change of the pane's state so far, as `state` or `state (text)`. */
+	changes() {
+		return logLines().flatMap((line) => {
+			const [, state, pane, text] = / maki ([a-z-]+): pane (%\d+), was \S*( \(.*\))?$/.exec(line) ?? [];
+			return pane === this.pane ? [state + (text ?? "")] : [];
+		});
+	}
+
+	compare(got) {
+		if (got.join() !== this.want.join()) throw new Error(`the pane's states: ${got.join(", ")}\n      expected: ${this.want.join(", ")}`);
+	}
+
+	async until(ready) {
+		while (!ready()) {
+			if (Date.now() > this.deadline) {
+				this.hangs = true;
+				throw new Error(`out of time; the pane's states: ${this.changes().join(", ")}`);
+			}
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		}
+	}
+
+	/** Waits for the changes that the last step must cause. */
+	async turns(...changes) {
+		this.want.push(...changes);
+		await this.until(() => this.changes().length >= this.want.length);
+		this.compare(this.changes().slice(0, this.want.length));
+	}
+
+	async shows(text) {
+		await this.until(() => this.screen().includes(text));
+	}
+
+	key(...keys) {
+		tmux("send-keys", "-t", this.pane, ...keys);
+	}
+
+	say(text) {
+		tmux("send-keys", "-t", this.pane, "-l", text);
+		this.key("Enter");
+	}
+
+	/** Waits until the package has loaded and maki takes keys. */
+	async ready() {
+		await this.turns("off");
+		await this.shows("[BUILD]");
+	}
+
+	async quit() {
+		this.key("C-c", "C-c");
+		await this.until(() => this.get("#{pane_dead}") === "1");
+	}
+
+	/** Once maki is gone, the pane must be clear, and every state expected. */
+	async quitsClean() {
+		await this.quit();
+		if (this.want.at(-1) !== "off") this.want.push("off");
+		this.compare(this.changes());
+		const left = this.get("#{@pigeon-state}#{@pigeon-agent}#{@pigeon-wait}");
+		if (left) throw new Error(`the pane still holds: ${left}`);
+	}
+}
+
+const cases = [
+	{
+		name: "a turn: what a killed agent left is cleared, then running, done, and off once maki is gone",
+		async play(maki) {
+			await maki.ready();
+			maki.say("hello");
+			await maki.turns("running", "done");
+		},
+	},
+	{
+		name: "a prompt on the command line is a turn as well",
+		args: ["hello"],
+		async play(maki) {
+			await maki.turns("off", "running", "done");
+		},
+	},
+	{
+		name: "a permission prompt: needs-input with maki's words, then running",
+		async play(maki) {
+			await maki.ready();
+			maki.say("bash echo hi");
+			await maki.turns("running", "needs-input (Permission requested: bash)");
+			const resume = pause();
+			maki.key("y");
+			await maki.turns("running");
+			resume();
+			await maki.turns("done");
+		},
+	},
+	{
+		name: "Esc: off, not done; then a request the server refuses: done, with an error",
+		async play(maki) {
+			await maki.ready();
+			maki.say("hold");
+			await maki.shows("holding");
+			await maki.turns("running");
+			// Two in one read are one Esc to maki.
+			maki.key("Escape");
+			await maki.shows("esc again to stop");
+			maki.key("Escape");
+			await maki.turns("off");
+			maki.say("fail 400");
+			await maki.turns("running", "done (error)");
+		},
+	},
+	...["server", "batch"].map((verb) => ({
+		name: `a ${verb === "batch" ? "server in a batch" : "server"}, which the model started in the background: each turn still ends in done`,
+		args: ["--yolo"],
+		async play(maki) {
+			await maki.ready();
+			// It ends with the test's directory, if maki leaves it running.
+			fs.writeFileSync(path.join(work, "serve"), "");
+			maki.say(`${verb} while [ -e serve ]; do sleep 0.1; done`);
+			await maki.turns("running", "done");
+			maki.say("hello");
+			await maki.turns("running", "done");
+		},
+	})),
+	{
+		name: "a call moved to the background: running until maki has read its result",
+		args: ["--yolo"],
+		async play(maki) {
+			await maki.ready();
+			maki.say("bash until [ -e go ]; do sleep 0.1; done");
+			await maki.shows("ctrl+b background");
+			maki.key("C-b");
+			await maki.shows(READ_IT);
+			fs.writeFileSync(path.join(work, "go"), "");
+			// The turn that the result woke, not the one before it.
+			await maki.shows("a reply");
+			await maki.turns("running", "done");
+		},
+	},
+	{
+		name: "/compact: running, then done, though maki counts it as no turn",
+		async play(maki) {
+			await maki.ready();
+			maki.say("hello");
+			await maki.turns("running", "done");
+			const resume = pause();
+			maki.say("/compact");
+			await maki.turns("running");
+			resume();
+			await maki.turns("done");
+		},
+	},
+	{
+		name: "two sessions: the one that waits on you, then the one that works",
+		async play(maki) {
+			await maki.ready();
+			maki.say("hold");
+			await maki.shows("holding");
+			maki.key("C-p");
+			await maki.shows("Ctrl+N");
+			maki.key("C-n");
+			await maki.until(() => !/Ctrl\+N|holding/.test(maki.screen()));
+			maki.say("bash echo hi");
+			await maki.turns("running", "needs-input (Permission requested: bash)");
+			maki.key("y");
+			await maki.shows(READ_IT);
+			await maki.turns("running");
+		},
+	},
+	{
+		name: "a maki -p that the agent's bash tool runs is dropped",
+		args: ["--yolo"],
+		async play(maki) {
+			await maki.ready();
+			maki.say(`bash '${makiBin}' -m llama-cpp/stub -p hello`);
+			await maki.turns("running", "done");
+			const dropped = logLines().filter((l) => l.includes(`does not own pane ${maki.pane}'s terminal`));
+			if (!dropped.length) throw new Error("the child's events never came");
+		},
+	},
+	{
+		name: "/reload: off, and the new load follows the next turn",
+		async play(maki) {
+			await maki.ready();
+			maki.say("hello");
+			await maki.turns("running", "done");
+			maki.say("/reload");
+			await maki.turns("off");
+			maki.say("hello");
+			await maki.turns("running", "done");
+		},
+	},
+];
+
+console.log(run(makiBin, "--version").trim());
+tmux("-f", "/dev/null", "new-session", "-d", "-x", "120", "-y", "40", "cat", ";", "set-option", "-g", "remain-on-exit", "on");
+run(path.join(repo, "bin/pigeon"), "install", "maki");
+
+let passed = 0;
+for (const c of cases) {
+	paused = undefined;
+	const maki = new Maki(...(c.args ?? []));
+	let problem;
+	try {
+		await c.play(maki);
+		await maki.quitsClean();
+		if (logLines().some((l) => l.includes(SECRET))) problem = "Pigeon was told the server's words";
+	} catch (err) {
+		problem = `${err?.message ?? err}\n${maki.screen().replace(/\n+/g, "\n").replace(/^/gm, "      | ")}`;
+		// A maki that quits by itself leaves no call to Pigeon behind.
+		maki.deadline = Date.now() + EXIT_DEADLINE_MS;
+		if (maki.get("#{pane_dead}") !== "1") await maki.quit().catch(() => {});
+	}
+	console.log(`${problem ? "FAIL" : "ok  "}  ${c.name}`);
+	if (problem) console.log(`      ${problem}`);
+	else passed++;
+	if (maki.hangs) {
+		console.log("      the cases after this one did not run");
+		break;
+	}
+}
+console.log(passed < cases.length ? `${passed} of ${cases.length} cases passed` : `${passed} cases passed`);
+process.exit(passed < cases.length ? 1 : 0);

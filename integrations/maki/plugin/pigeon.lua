@@ -1,0 +1,304 @@
+-- Pigeon for maki: tells tmux when the agent in this pane changes state.
+--
+--   maki event                         Pigeon state
+--   (the package loads: a start,       off
+--   or /reload)
+--   TurnStart                          running
+--   SessionStatusChanged: working      running: a turn, /compact, or a
+--                                      background task the agent waits on
+--   SessionStatusChanged: needs_input  needs-input, waiting on what maki says,
+--                                      such as "Permission requested: bash"
+--   TurnEnd, TurnError,                done, with the error the turn stopped
+--   CompactionDone                     on, once maki is no longer working
+--   SessionStatusChanged: idle, with   off (Esc)
+--   nothing finished
+--   SessionEnd                         off, unless another session of this maki
+--                                      has something to show
+--
+-- Measured on maki 0.8.2 (docs/design/pigeon.md, V21 to V25):
+--
+-- - One maki can have several sessions open. The pane shows the most urgent:
+--   needs-input, then running, then an error, then done.
+-- - maki counts a session as working while a background task runs, even after
+--   the turn ended. A call you moved there (Ctrl+B) and a subagent end, and
+--   wake the agent, so the pane stays running. A command the model itself
+--   started in the background may be a server that never ends, so it holds
+--   back no done.
+-- - maki fires a turn's events as they come, but compares the status once per
+--   frame, and then the tasks. A whole turn can fit in a frame, and a status
+--   can name a task's work before the task is reported.
+-- - Esc sends no TurnEnd, only idle.
+--
+-- Each change runs this checkout's bin/pigeon, one call at a time, in order. A
+-- plugin can't learn maki's pid, but maki starts each job itself, so the pid
+-- is $PPID in the sh that execs pigeon. A `maki -p` that maki's bash tool
+-- starts loads this package too and inherits TMUX_PANE, but it runs in a new
+-- session with no terminal, so Pigeon drops its events.
+--
+-- The prompt, the output and the error's message are never read: the message
+-- holds the server's reply.
+--
+-- Install: `pigeon install maki` links integrations/maki into maki's package
+-- directory. This file keeps to what Lua 5.2 and Luau share, so
+-- test/unit.lua runs it without maki.
+
+local getenv = maki.uv.os_getenv
+
+local function is_set(name)
+  local value = getenv(name)
+  return value ~= nil and value ~= ""
+end
+
+-- Outside tmux there is no pane to mark, so nothing is ever run.
+if not (is_set("TMUX") and is_set("TMUX_PANE")) then
+  return
+end
+
+-- This checkout's bin/pigeon. maki names a chunk after its file, with symlinks
+-- resolved, so the name leads from the link to the checkout. PIGEON_BIN names
+-- another pigeon, for tests.
+local function find_pigeon()
+  if is_set("PIGEON_BIN") then
+    return getenv("PIGEON_BIN")
+  end
+  local root = debug.info(1, "s"):match("(/.*)/integrations/maki/plugin/pigeon%.lua")
+  return root and root .. "/bin/pigeon" or "pigeon"
+end
+
+local PIGEON = find_pigeon()
+local CALL_TIMEOUT_MS = 5000
+
+-- call runs `pigeon state maki ARGS --pid MAKI` and waits for it to exit. A
+-- call that fails is logged by maki, and never reaches the agent.
+local function call(args)
+  local argv = { "sh", "-c", 'exec "$0" "$@" --pid "$PPID"', PIGEON, "state", "maki" }
+  for _, arg in ipairs(args) do
+    argv[#argv + 1] = arg
+  end
+  local job, err = maki.fn.jobstart(argv, { stdout = false, stderr = false })
+  local result
+  if job then
+    result, err = maki.fn.jobwait(job, CALL_TIMEOUT_MS)
+    if not result then
+      maki.fn.jobstop(job)
+    end
+  end
+  if not result or result.exit_code ~= 0 then
+    maki.log.warn("pigeon: " .. table.concat(args, " ") .. ": " .. (err or "exit status " .. result.exit_code))
+  end
+end
+
+local queue = {}
+local lock = maki.async.semaphore(1)
+
+-- drain runs the queued calls. More than one may run at once: each call holds
+-- the lock, so they keep their order, and drain returns only once every call
+-- queued before it has ended.
+local function drain()
+  while queue[1] do
+    local permit = lock:acquire()
+    local args = table.remove(queue, 1)
+    if args then
+      local ok, err = pcall(call, args)
+      if not ok then
+        maki.log.warn("pigeon: " .. tostring(err))
+      end
+    end
+    permit:release()
+  end
+end
+
+-- What maki's sessions are doing, in the order they were first heard of:
+--   id       maki's session id
+--   working  maki counts it as working: a turn, a compaction or a task
+--   wait     what it waits on you for
+--   turn     a turn is running
+--   ended    how its last turn ended: "" when it finished, otherwise the
+--            error it stopped on
+--   tasks    its background tasks, by id: "server", or "awaited"
+local sessions = {}
+
+local function session(id)
+  for _, s in ipairs(sessions) do
+    if s.id == id then
+      return s
+    end
+  end
+  local s = { id = id, tasks = {} }
+  sessions[#sessions + 1] = s
+  return s
+end
+
+local function drop(id)
+  for i, s in ipairs(sessions) do
+    if s.id == id then
+      table.remove(sessions, i)
+      return
+    end
+  end
+end
+
+-- only_servers: S has background tasks, and the agent waits for none of them.
+local function only_servers(s)
+  for _, kind in pairs(s.tasks) do
+    if kind ~= "server" then
+      return false
+    end
+  end
+  return next(s.tasks) ~= nil
+end
+
+-- mark_servers notes in TASKS each command of call ID that the model itself
+-- sent to the background: a bash call, or some of a batch's calls. maki lists a
+-- batch as a task, and each call still running in it as another: ID/1, ID/2.
+local function mark_servers(tasks, id, tool, input)
+  if type(input) ~= "table" then
+    return
+  elseif tool == "bash" and input.background == true then
+    tasks[id] = "server"
+  elseif tool == "batch" and type(input.tool_calls) == "table" then
+    for i, c in ipairs(input.tool_calls) do
+      if type(c) == "table" then
+        -- Models write { tool, parameters } or { tool, ...parameters }.
+        mark_servers(tasks, id .. "/" .. i, c.tool, c.parameters or c)
+        tasks[id] = tasks[id] or tasks[id .. "/" .. i]
+      end
+    end
+  end
+end
+
+-- pane_state returns the state of the whole pane, as `pigeon state` takes it.
+local function pane_state()
+  local busy, ended
+  for _, s in ipairs(sessions) do
+    if s.wait then
+      return { "needs-input", "--wait", s.wait }
+    end
+    busy = busy or s.turn or (s.working and not only_servers(s))
+    if s.ended and (ended == nil or ended == "") then
+      ended = s.ended
+    end
+  end
+  if busy then
+    return { "running" }
+  elseif ended == nil then
+    return { "off" }
+  elseif ended == "" then
+    return { "done" }
+  end
+  return { "done", "--error", ended }
+end
+
+local shown, active, quitting
+
+-- show sends the pane's state when it changed.
+local function show()
+  if quitting then
+    return
+  end
+  local args = pane_state()
+  local now_active = args[1] == "running" or args[1] == "needs-input"
+  if now_active and not active then
+    -- New work: how the turns before it ended is no longer news.
+    for _, s in ipairs(sessions) do
+      s.ended = nil
+    end
+  end
+  active = now_active
+  local key = table.concat(args, " ")
+  if key ~= shown then
+    shown = key
+    queue[#queue + 1] = args
+    maki.async.spawn(drain)
+  end
+end
+
+-- quit clears the pane before maki exits: maki waits for this handler. It
+-- fires once per session, and nothing may follow the off.
+local function quit()
+  if quitting then
+    return
+  end
+  quitting = true
+  queue = { { "off" } }
+  drain()
+end
+
+local function on(event, handler)
+  maki.api.create_autocmd(event, {
+    callback = function(ev)
+      handler(ev.data)
+    end,
+  })
+end
+
+on("TurnStart", function(data)
+  local s = session(data.session_id)
+  s.turn, s.ended = true, nil
+  show()
+end)
+
+on("TurnEnd", function(data)
+  local s = session(data.session_id)
+  s.turn = false
+  if data.reason == "finished" then
+    s.ended = ""
+  elseif data.reason ~= "cancelled" and data.reason ~= "dropped" then
+    -- max_tokens, max_turns, max_budget
+    s.ended = data.reason
+  end
+  show()
+end)
+
+on("TurnError", function(data)
+  local s = session(data.session_id)
+  s.turn, s.ended = false, "error"
+  show()
+end)
+
+on("SessionStatusChanged", function(data)
+  local s = session(data.session_id)
+  s.working = data.status == "working"
+  s.wait = data.status == "needs_input" and (data.attention or "") or nil
+  if data.status == "idle" then
+    -- No turn runs, and no task.
+    s.turn, s.tasks = false, {}
+  end
+  show()
+end)
+
+on("CompactionDone", function(data)
+  local s = session(data.session_id)
+  -- /compact is no turn. A compaction inside a turn ends nothing.
+  if not s.turn then
+    s.ended = ""
+    show()
+  end
+end)
+
+on("ToolDone", function(data)
+  -- Now, not when maki reports the task: its status can come first.
+  mark_servers(session(data.session_id).tasks, data.tool_id, data.tool, data.input)
+end)
+
+on("TaskStatusChanged", function(data)
+  local tasks = session(data.session_id).tasks
+  if data.status == "working" then
+    tasks[data.id] = tasks[data.id] or "awaited"
+    show()
+  else
+    -- Its end shows nothing: the turn it wakes, or idle, follows.
+    tasks[data.id] = nil
+  end
+end)
+
+on("SessionEnd", function(data)
+  if data.reason == "shutdown" or data.reason == "completed" then
+    quit()
+  elseif data.reason ~= "reload" then
+    drop(data.session_id)
+    show()
+  end
+end)
+
+show()

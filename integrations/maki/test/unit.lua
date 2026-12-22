@@ -1,0 +1,634 @@
+-- Unit tests of integrations/maki/plugin/pigeon.lua against a fake maki, with
+-- the events measured on maki 0.8.2. No maki and no tmux: maki.fn.jobstart
+-- records each call, and the test ends it. Handlers and tasks are coroutines,
+-- as in maki, resumed in a fixed order, so nothing waits for time.
+--
+--   lua integrations/maki/test/unit.lua     (make test-maki; Lua 5.2 or newer)
+
+local dir = (arg[0]:match("(.*)/") or ".") .. "/.."
+local CHUNK = '[string "/opt/pigeon/integrations/maki/plugin/pigeon.lua"]'
+local PIGEON = "/opt/pigeon/bin/pigeon"
+local TMUX = { TMUX = "/tmp/x,1,0", TMUX_PANE = "%3" }
+-- What maki hands the plugin and no call may carry.
+local PROMPT, SECRET = "the words of a prompt", "the server's reply"
+
+-- start loads the plugin into a fake maki, and returns the test's hold on it.
+--   env     maki's environment
+--   chunk   the name maki gives the plugin's chunk
+--   broken  what maki.fn.jobstart does instead of starting a call
+local function start(opts)
+  opts = opts or {}
+  local t = { calls = {}, log = {}, handlers = {} }
+  local tasks = {}
+
+  -- wait parks the running task until READY returns true.
+  local function wait(ready)
+    while not ready() do
+      coroutine.yield(ready)
+    end
+  end
+
+  local function spawn(fn)
+    local task = { co = coroutine.create(fn) }
+    tasks[#tasks + 1] = task
+    return task
+  end
+
+  -- run resumes the first task that can go on, until none can.
+  local function run()
+    local i = 1
+    while tasks[i] do
+      local task = tasks[i]
+      if task.ready and not task.ready() then
+        i = i + 1
+      else
+        local ok, ready = coroutine.resume(task.co)
+        assert(ok, ready)
+        task.ready = ready
+        if coroutine.status(task.co) == "dead" then
+          task.finished = true
+          table.remove(tasks, i)
+        end
+        i = 1
+      end
+    end
+  end
+
+  local maki = {
+    uv = {
+      os_getenv = function(name)
+        return (opts.env or TMUX)[name]
+      end,
+    },
+    log = {
+      warn = function(message)
+        t.log[#t.log + 1] = message
+      end,
+    },
+    api = {
+      create_autocmd = function(event, o)
+        t.handlers[event] = o.callback
+      end,
+    },
+    async = {
+      spawn = spawn,
+      semaphore = function(free)
+        return {
+          acquire = function()
+            wait(function()
+              return free > 0
+            end)
+            free = free - 1
+            return {
+              release = function()
+                free = free + 1
+              end,
+            }
+          end,
+        }
+      end,
+    },
+    fn = {
+      jobstart = function(argv, o)
+        if opts.broken and #t.log == 0 then
+          return opts.broken()
+        end
+        t.calls[#t.calls + 1] = { argv = argv, opts = o }
+        return #t.calls
+      end,
+      jobwait = function(id)
+        local job = t.calls[id]
+        wait(function()
+          return job.ended
+        end)
+        if job.ended == "timeout" then
+          return nil, "jobwait: timed out"
+        end
+        return { exit_code = job.ended }
+      end,
+      jobstop = function(id)
+        t.calls[id].stopped = true
+      end,
+    },
+  }
+  local globals = {
+    maki = maki,
+    debug = {
+      info = function()
+        return opts.chunk or CHUNK
+      end,
+    },
+  }
+  assert(loadfile(dir .. "/plugin/pigeon.lua", "t", setmetatable(globals, { __index = _G })))()
+  run()
+
+  -- finish ends the call that runs, with an exit status or "timeout".
+  function t.finish(how)
+    for _, job in ipairs(t.calls) do
+      if job.ended == nil then
+        job.ended = how or 0
+        run()
+        return true
+      end
+    end
+  end
+
+  -- states ends every call in turn, and returns what each one said.
+  function t.states()
+    while t.finish() do
+    end
+    local out = {}
+    for i, job in ipairs(t.calls) do
+      out[i] = table.concat(job.argv, " ", 7)
+    end
+    return table.concat(out, ", ")
+  end
+
+  -- fire runs an event's handler, as maki does, and returns its task.
+  function t.fire(event, id, data)
+    data = data or {}
+    data.session_id = id
+    local task = spawn(function()
+      t.handlers[event]({ event = event, data = data })
+    end)
+    run()
+    return task
+  end
+
+  function t.status(id, status, attention)
+    t.fire("SessionStatusChanged", id, { status = status, attention = attention, title = PROMPT, focused = true })
+  end
+
+  function t.turn_starts(id)
+    t.fire("TurnStart", id, { text = PROMPT })
+  end
+
+  function t.turn_ends(id, reason)
+    t.fire("TurnEnd", id, { reason = reason or "finished", num_turns = 1 })
+  end
+
+  -- turn is a whole turn, in the order maki reports one.
+  function t.turn(id, reason)
+    t.status(id, "working")
+    t.turn_starts(id)
+    t.turn_ends(id, reason)
+    t.status(id, "idle")
+  end
+
+  function t.tool_done(id, call, tool, input)
+    t.fire("ToolDone", id, { tool = tool, tool_id = call, input = input })
+  end
+
+  -- background starts tool call CALL as a background task. ASKED: the model
+  -- asked for it; otherwise the call was moved there.
+  function t.background(id, call, tool, asked)
+    t.tool_done(id, call, tool, { command = PROMPT, background = asked or nil })
+    t.task(id, call, tool, "working")
+  end
+
+  function t.task(id, call, tool, status)
+    t.fire("TaskStatusChanged", id, { id = call, name = PROMPT, plugin = tool, status = status })
+  end
+
+  return t
+end
+
+local function expect(got, want)
+  if got ~= want then
+    error(("got  %s\n      want %s"):format(tostring(got), tostring(want)), 2)
+  end
+end
+
+local A, B = "session-a", "session-b"
+local cases = {}
+local function case(name, run)
+  cases[#cases + 1] = { name = name, run = run }
+end
+
+case("a turn: off at load, running, then done", function()
+  local t = start()
+  t.turn(A)
+  expect(t.states(), "off, running, done")
+end)
+
+case("a call is `pigeon state maki STATE --pid MAKI`, with no output to read", function()
+  local t = start()
+  expect(#t.calls, 1)
+  local call = t.calls[1]
+  expect(table.concat(call.argv, "|"), 'sh|-c|exec "$0" "$@" --pid "$PPID"|' .. PIGEON .. "|state|maki|off")
+  expect(call.opts.stdout, false)
+  expect(call.opts.stderr, false)
+end)
+
+case("a prompt: needs-input with maki's own words, then running", function()
+  local t = start()
+  t.status(A, "working")
+  t.turn_starts(A)
+  t.status(A, "needs_input", "Permission requested: bash")
+  t.status(A, "needs_input", "Question requested")
+  t.status(A, "working")
+  t.turn_ends(A)
+  t.status(A, "idle")
+  expect(
+    t.states(),
+    "off, running, needs-input --wait Permission requested: bash, "
+      .. "needs-input --wait Question requested, running, done"
+  )
+end)
+
+case("calls run one at a time, in order, and no handler waits for them", function()
+  local t = start()
+  local tasks = {
+    t.fire("SessionStatusChanged", A, { status = "working" }),
+    t.fire("SessionStatusChanged", A, { status = "needs_input", attention = "Plan ready" }),
+    t.fire("SessionStatusChanged", A, { status = "idle" }),
+  }
+  for _, task in ipairs(tasks) do
+    expect(task.finished, true)
+  end
+  for n = 1, 4 do
+    expect(#t.calls, n)
+    t.finish()
+  end
+  expect(t.states(), "off, running, needs-input --wait Plan ready, off")
+end)
+
+case("Esc sends idle and no TurnEnd: off, not done", function()
+  local t = start()
+  t.turn(A)
+  t.status(A, "working")
+  t.turn_starts(A)
+  t.status(A, "idle")
+  expect(t.states(), "off, running, done, running, off")
+end)
+
+case("a turn that was cancelled, or refused by a plugin: off", function()
+  for _, reason in ipairs({ "cancelled", "dropped" }) do
+    local t = start()
+    t.turn(A, reason)
+    expect(t.states(), "off, running, off")
+  end
+end)
+
+case("a turn that stopped on a limit or an error: done, with the kind of error", function()
+  local t = start()
+  t.turn(A, "max_tokens")
+  t.status(A, "working")
+  t.turn_starts(A)
+  t.fire("TurnError", A, { message = "API error (400): " .. SECRET })
+  t.status(A, "idle")
+  expect(t.states(), "off, running, done --error max_tokens, running, done --error error")
+end)
+
+case("/compact is no turn: running, then done; off when it fails or Esc stops it, even after a done", function()
+  local t = start()
+  t.status(A, "working")
+  t.fire("CompactionDone", A, { summary = SECRET })
+  t.status(A, "idle")
+  expect(t.states(), "off, running, done")
+  t.status(A, "working")
+  t.status(A, "idle")
+  expect(t.states(), "off, running, done, running, off")
+  -- One that is over before maki's next frame gets no status.
+  t.fire("CompactionDone", A, { summary = SECRET })
+  expect(t.states(), "off, running, done, running, off, done")
+end)
+
+case("a compaction inside a turn ends nothing", function()
+  local t = start()
+  t.status(A, "working")
+  t.turn_starts(A)
+  t.fire("CompactionDone", A, { summary = SECRET })
+  expect(t.states(), "off, running")
+  t.status(A, "idle")
+  expect(t.states(), "off, running, off")
+end)
+
+case("a call moved to the background (Ctrl+B): running until the turn it wakes is over", function()
+  local t = start()
+  t.status(A, "working")
+  t.turn_starts(A)
+  t.background(A, "call_1", "bash", false)
+  t.turn_ends(A)
+  expect(t.states(), "off, running")
+  t.task(A, "call_1", "bash", "done")
+  t.turn_starts(A)
+  t.turn_ends(A)
+  t.status(A, "idle")
+  expect(t.states(), "off, running, done")
+end)
+
+case("a background subagent: running until its result is in, even when the model asked for it", function()
+  local t = start()
+  t.status(A, "working")
+  t.turn_starts(A)
+  t.background(A, "call_1", "task", true)
+  t.turn_ends(A)
+  t.status(A, "needs_input", "Permission requested: bash")
+  t.status(A, "working")
+  expect(t.states(), "off, running, needs-input --wait Permission requested: bash, running")
+end)
+
+case("a command the model started in the background may be a server: each turn's end is done", function()
+  local t = start()
+  t.status(A, "working")
+  t.turn_starts(A)
+  t.background(A, "call_1", "bash", true)
+  t.turn_ends(A)
+  expect(t.states(), "off, running, done")
+  -- maki stays at working from here on, so only the turns tell.
+  t.turn_starts(A)
+  t.turn_ends(A)
+  expect(t.states(), "off, running, done, running, done")
+  -- It ends, and wakes the agent.
+  t.task(A, "call_1", "bash", "error")
+  t.turn_starts(A)
+  t.turn_ends(A)
+  t.status(A, "idle")
+  expect(t.states(), "off, running, done, running, done, running, done")
+end)
+
+case("a server stopped by hand changes nothing", function()
+  local t = start()
+  t.status(A, "working")
+  t.turn_starts(A)
+  t.background(A, "call_1", "bash", true)
+  t.turn_ends(A)
+  t.task(A, "call_1", "bash", "cancelled")
+  t.status(A, "idle")
+  expect(t.states(), "off, running, done")
+end)
+
+case("a server beside a call the agent waits on: running until that call is over", function()
+  local t = start()
+  t.status(A, "working")
+  t.turn_starts(A)
+  t.background(A, "call_1", "bash", true)
+  t.background(A, "call_2", "bash", false)
+  t.turn_ends(A)
+  expect(t.states(), "off, running")
+  t.task(A, "call_2", "bash", "done")
+  t.turn_starts(A)
+  t.turn_ends(A)
+  expect(t.states(), "off, running, done")
+end)
+
+case("a turn that starts a server between two of maki's frames: done, and nothing after it", function()
+  -- maki fires a turn's events as they come, and compares the status, then
+  -- the tasks, once per frame. On a busy machine a whole turn fits in one.
+  local t = start()
+  t.turn_starts(A)
+  t.tool_done(A, "call_1", "bash", { background = true })
+  t.turn_ends(A)
+  t.status(A, "working")
+  t.task(A, "call_1", "bash", "working")
+  expect(t.states(), "off, running, done")
+end)
+
+case("a call moved to the background in a turn's last frame, beside a server: running", function()
+  local t = start()
+  t.status(A, "working")
+  t.turn_starts(A)
+  t.background(A, "call_1", "bash", true)
+  t.tool_done(A, "call_2", "bash", {})
+  t.turn_ends(A)
+  t.task(A, "call_2", "bash", "working")
+  expect(t.states(), "off, running, done, running")
+end)
+
+case("a background call that maki ran in the foreground is no server once maki is idle", function()
+  local t = start()
+  t.status(A, "working")
+  t.turn_starts(A)
+  t.tool_done(A, "call_1", "bash", { background = true })
+  t.turn_ends(A)
+  t.status(A, "idle")
+  expect(t.states(), "off, running, done")
+  t.status(A, "working")
+  expect(t.states(), "off, running, done, running")
+end)
+
+case("a server in a batch: each turn's end is done, once nothing else in the batch runs", function()
+  -- maki lists the batch as a task, and each call still running in it as
+  -- another. Models write a call in either shape.
+  for _, server in ipairs({
+    { tool = "bash", parameters = { command = PROMPT, background = true } },
+    { tool = "bash", command = PROMPT, background = true },
+  }) do
+    local t = start()
+    t.status(A, "working")
+    t.turn_starts(A)
+    t.tool_done(A, "call_1", "batch", { tool_calls = { { tool = "bash", command = PROMPT }, server } })
+    t.turn_ends(A)
+    t.task(A, "call_1", "batch", "working")
+    t.task(A, "call_1/2", "bash", "working")
+    expect(t.states(), "off, running, done")
+    -- A subagent in it is a task of its own, which the agent waits for.
+    t.task(A, "call_9", "task", "working")
+    expect(t.states(), "off, running, done, running")
+  end
+end)
+
+case("a batch with no server in it: running until its result is in", function()
+  local t = start()
+  t.status(A, "working")
+  t.turn_starts(A)
+  t.tool_done(A, "call_1", "batch", {
+    tool_calls = { { tool = "task", parameters = { background = true } }, { tool = "bash", parameters = {} } },
+  })
+  t.task(A, "call_1", "batch", "working")
+  t.task(A, "call_1/2", "bash", "working")
+  t.turn_ends(A)
+  expect(t.states(), "off, running")
+end)
+
+case("a call whose input is missing or malformed: nothing to see", function()
+  local t = start()
+  t.tool_done(A, "call_1", "bash", nil)
+  t.tool_done(A, "call_2", "batch", {})
+  t.tool_done(A, "call_3", "batch", { tool_calls = "[]" })
+  t.tool_done(A, "call_4", "batch", { tool_calls = { "bash", 7, {} } })
+  expect(t.states(), "off")
+end)
+
+case("several sessions: needs-input beats running, which beats an error, which beats done", function()
+  local t = start()
+  for _, id in ipairs({ A, B }) do
+    t.status(id, "working")
+    t.turn_starts(id)
+  end
+  t.fire("TurnError", A, { message = SECRET })
+  t.status(A, "idle")
+  expect(t.states(), "off, running")
+  t.status(B, "needs_input", "Question requested")
+  t.status(B, "working")
+  t.turn_ends(B)
+  t.status(B, "idle")
+  expect(t.states(), "off, running, needs-input --wait Question requested, running, done --error error")
+end)
+
+case("two sessions that wait: the first one's words, then the other's", function()
+  local t = start()
+  t.status(A, "working")
+  t.status(B, "needs_input", "Question requested")
+  t.status(A, "needs_input", "Permission requested: bash")
+  t.status(A, "working")
+  t.status(B, "working")
+  expect(
+    t.states(),
+    "off, running, needs-input --wait Question requested, needs-input --wait Permission requested: bash, "
+      .. "needs-input --wait Question requested, running"
+  )
+end)
+
+case("new work forgets how the turns before it ended", function()
+  local t = start()
+  t.turn(A, "max_tokens")
+  t.turn(B)
+  expect(t.states(), "off, running, done --error max_tokens, running, done")
+  -- A second try in the same session, while another one keeps the pane busy.
+  t.status(B, "working")
+  t.turn(A, "max_tokens")
+  t.status(A, "working")
+  t.turn_starts(A)
+  t.status(A, "idle")
+  t.status(B, "idle")
+  expect(t.states(), "off, running, done --error max_tokens, running, done, running, off")
+end)
+
+case("a session that is closed or replaced no longer counts", function()
+  for _, reason in ipairs({ "delete", "reset", "load" }) do
+    local t = start()
+    t.turn(A)
+    t.fire("SessionEnd", A, { reason = reason })
+    expect(t.states(), "off, running, done, off")
+    t.status(A, "working")
+    t.status(B, "working")
+    t.fire("SessionEnd", A, { reason = reason })
+    expect(t.states(), "off, running, done, off, running")
+    t.fire("SessionEnd", B, { reason = reason })
+    expect(t.states(), "off, running, done, off, running, off")
+  end
+end)
+
+case("/reload sends nothing: the next load sends off", function()
+  local t = start()
+  t.status(A, "working")
+  t.fire("SessionEnd", A, { reason = "reload", deadline_ms = 1999 })
+  expect(t.states(), "off, running")
+end)
+
+case("quitting: off is last, sent once the call in flight ends, and maki waits for it", function()
+  -- A headless maki -p ends with completed.
+  for _, reason in ipairs({ "shutdown", "completed" }) do
+    local t = start()
+    t.finish()
+    t.status(A, "working")
+    t.status(A, "needs_input", "Plan ready")
+    expect(#t.calls, 2)
+    local quitting = t.fire("SessionEnd", A, { reason = reason, deadline_ms = 1999 })
+    expect(#t.calls, 2)
+    t.finish()
+    expect(#t.calls, 3)
+    expect(quitting.finished, nil)
+    t.finish()
+    expect(quitting.finished, true)
+    -- Each open session ends, and nothing may follow the off: not even a
+    -- change that would show.
+    t.fire("SessionEnd", B, { reason = reason, deadline_ms = 1979 })
+    t.status(A, "working")
+    expect(t.states(), "off, running, off")
+  end
+end)
+
+case("a call that hangs is stopped, one that fails is logged, and the next goes ahead", function()
+  local t = start()
+  t.status(A, "working")
+  t.status(A, "idle")
+  t.finish("timeout")
+  expect(t.calls[1].stopped, true)
+  expect(t.log[1], "pigeon: off: jobwait: timed out")
+  t.finish(127)
+  expect(t.calls[2].stopped, nil)
+  expect(t.log[2], "pigeon: running: exit status 127")
+  t.finish(0)
+  expect(#t.log, 2)
+  expect(t.states(), "off, running, off")
+end)
+
+case("a call maki can't start is logged, and the next goes ahead", function()
+  local broken = {
+    ["pigeon: off: No such file or directory"] = function()
+      return nil, "No such file or directory"
+    end,
+    ["pigeon: jobstart raised"] = function()
+      error("jobstart raised", 0)
+    end,
+  }
+  for logged, how in pairs(broken) do
+    local t = start({ broken = how })
+    t.status(A, "working")
+    expect(t.log[1], logged)
+    expect(t.states(), "running")
+  end
+end)
+
+case("outside tmux nothing is registered, and nothing runs", function()
+  for _, env in ipairs({ {}, { TMUX = "/tmp/x,1,0" }, { TMUX_PANE = "%3" }, { TMUX = "", TMUX_PANE = "%3" } }) do
+    local t = start({ env = env })
+    expect(#t.calls, 0)
+    expect(next(t.handlers), nil)
+  end
+end)
+
+case("bin/pigeon is this checkout's, from the chunk's name; PIGEON_BIN names another", function()
+  local function bin(opts)
+    return start(opts).calls[1].argv[4]
+  end
+  expect(bin(), PIGEON)
+  expect(bin({ chunk = "@/a b/pigeon-x/integrations/maki/plugin/pigeon.lua" }), "/a b/pigeon-x/bin/pigeon")
+  expect(bin({ chunk = '[string "pigeon.lua"]' }), "pigeon")
+  expect(bin({ env = { TMUX = "x", TMUX_PANE = "%3", PIGEON_BIN = "/stub" } }), "/stub")
+end)
+
+case("plugin.toml asks for the permissions the plugin uses, and no more", function()
+  local granted, section = {}, nil
+  for line in io.lines(dir .. "/plugin.toml") do
+    section = line:match("^%[(.*)%]$") or section
+    local key, value = line:match("^([%w_]+) = (.+)$")
+    if key and section == "permissions" then
+      granted[#granted + 1] = key .. "=" .. value
+    end
+  end
+  table.sort(granted)
+  expect(table.concat(granted, " "), "env=true run=true session_read=true")
+end)
+
+local failed = 0
+for _, c in ipairs(cases) do
+  local started = {}
+  local real = start
+  -- Whatever a case checks, no call it made may carry a text maki handed over.
+  start = function(opts)
+    local t = real(opts)
+    started[#started + 1] = t
+    return t
+  end
+  local ok, err = pcall(c.run)
+  start = real
+  for _, t in ipairs(started) do
+    for _, call in ipairs(t.calls) do
+      local said = table.concat(call.argv, " ")
+      if ok and (said:find(PROMPT, 1, true) or said:find(SECRET, 1, true)) then
+        ok, err = false, "a call carries text from maki: " .. said
+      end
+    end
+  end
+  print((ok and "ok  " or "FAIL") .. "  " .. c.name)
+  if not ok then
+    print("      " .. tostring(err))
+    failed = failed + 1
+  end
+end
+print(failed > 0 and ("%d of %d cases failed"):format(failed, #cases) or ("%d cases passed"):format(#cases))
+os.exit(failed == 0)

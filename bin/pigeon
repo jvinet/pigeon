@@ -43,9 +43,9 @@ pigeon_usage() {
 		"                    a kingpin run's state changed, or its kingpin exits (kingpin's notify runs this)" \
 		"  hook hax PID      read hax's output on stdin, as the tap on its pane (pigeon run hax starts it)" \
 		'  run hax [ARGS]    start hax with ARGS, and follow its state: alias hax to it' \
-		'  install <claude|pi|opencode|hax|all>' \
+		'  install <claude|pi|opencode|hax|maki|all>' \
 		"                    wire Pigeon into a harness's config, saving a copy first" \
-		'  uninstall <claude|pi|opencode|hax|all>' \
+		'  uninstall <claude|pi|opencode|hax|maki|all>' \
 		'                    remove exactly what install added' \
 		'  afk [on|off|toggle|status]' \
 		'                    manual AFK, as <prefix> BSpace toggles it; status shows effective AFK' \

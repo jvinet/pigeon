@@ -271,10 +271,11 @@ kingpin_yaml() {
 	[[ $output == *"no server"* ]]
 }
 
-@test "a test never reads your real Claude Code, Pi or kingpin settings" {
+@test "a test never reads your real Claude Code, Pi, maki or kingpin settings" {
 	run "$PIGEON" status
 	[[ $output == *"claude   not installed ($BATS_TEST_TMPDIR/home/.claude/settings.json)"* ]]
 	[[ $output == *"pi       not installed ($BATS_TEST_TMPDIR/home/.pi/agent/settings.json)"* ]]
+	[[ $output == *"maki     not installed ($BATS_TEST_TMPDIR/data/maki/"* ]]
 	[[ $output == *"kingpin  not set up ($XDG_CONFIG_HOME/kingpin/config.yaml)"* ]]
 }
 

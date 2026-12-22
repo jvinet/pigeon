@@ -1,9 +1,10 @@
 # Design: Pigeon
 
 **Status:** v1: tmux, Claude Code, AFK Mode and ntfy, Pi, OpenCode, hangman and
-the panes list, and hax (2026-11-28); kingpin (2026-12-08). In use on Linux since 2026-11-25. macOS is
-untested: that needs the suites to pass on a Mac, with Homebrew's tmux and jq
-and the system bash 3.2, and the 50 ms budget (V7) to hold there. **Code:**
+the panes list, and hax (2026-11-28); kingpin (2026-12-08); maki (2026-12-22).
+In use on Linux since 2026-11-25. macOS is untested: that needs the suites to
+pass on a Mac, with Homebrew's tmux and jq and the system bash 3.2, and the
+50 ms budget (V7) to hold there. **Code:**
 `bin/pigeon`, `lib/`, `pigeon.tmux`, `integrations/`, `config.example`, `tests/`
 
 ## Purpose
@@ -42,7 +43,7 @@ disappears with the pane.
 | Option             | Scope  | Holds                                                                                                                                      |
 | ------------------ | ------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `@pigeon-state`    | pane   | `running`, `needs-input` or `done`; unset means `off`                                                                                      |
-| `@pigeon-agent`    | pane   | `claude`, `pi`, `opencode`, `hax`, `kingpin`                                                                                               |
+| `@pigeon-agent`    | pane   | `claude`, `pi`, `opencode`, `hax`, `maki`, `kingpin`                                                                                       |
 | `@pigeon-wait`     | pane   | What a needs-input waits on (`Bash permission`), or the error a done stopped on (`rate_limit`)                                             |
 | `@pigeon-seq`      | pane   | A counter bumped on every transition; a delayed push sends only if it is unchanged                                                         |
 | `@pigeon-attn`     | window | 1 once a needs-input, needs-approval or done arrived while no client was viewing the window; unset on a visit                              |
@@ -319,6 +320,78 @@ see an alias, so it checks that the hax on PATH carries the report (`grep -a`
 for `]7501;state=` in the binary), and names each pane whose
 `pane_current_command` is `hax` with no `@pigeon-tap`, which fails the check.
 
+## maki
+
+[maki](https://github.com/tontinton/maki) runs packages written in Lua, in the
+process of its TUI, and fires events to them. Pigeon's is `integrations/maki/`:
+`plugin.toml` says what it may do, and `plugin/pigeon.lua` is the code. Measured
+on maki 0.8.2 (V21 to V25), the release that `plugin.toml` asks for:
+
+| maki event             | data                                         | What the package notes                                                       |
+| ---------------------- | -------------------------------------------- | ---------------------------------------------------------------------------- |
+| `TurnStart`            | `session_id`                                 | A turn runs                                                                  |
+| `TurnEnd`              | `reason`                                     | It ended: `finished`, or on `max_tokens`, `max_turns` or `max_budget`        |
+| `TurnError`            | (`message` holds the server's reply; unread) | It ended on `error`                                                          |
+| `SessionStatusChanged` | `status`, and `attention` for `needs_input`  | maki counts the session as working, waiting on you, or idle                  |
+| `CompactionDone`       | `session_id`                                 | A `/compact` finished, unless a turn runs                                    |
+| `ToolDone`             | `tool`, `tool_id`, `input`                   | Which commands the model itself sent to the background                       |
+| `TaskStatusChanged`    | `id`, `status`                               | Which background tasks run                                                   |
+| `SessionEnd`           | `reason`                                     | `shutdown` and `completed`: maki quits. `reload`: nothing. Others: forget it |
+
+After each event the package works out the pane's state from all of maki's
+sessions, and runs `pigeon state maki` only when that changed:
+
+1. **needs-input**, if a session waits on you. `--wait` is maki's `attention`:
+   `Permission requested: bash`, `Question requested`, `Plan ready`.
+2. **running**, if a session has a turn running, or if maki counts it as
+   working, and not only because of a server.
+3. **done**, if a turn finished. One that stopped on an error or a limit wins.
+4. **off** otherwise. So Esc, which ends a turn with only an `idle`, is off, as
+   it is for Pi and OpenCode.
+
+maki ranks the states of its own report to the terminal in the same order. When
+the pane goes to running or needs-input, how earlier turns ended is forgotten:
+an Esc must not bring back a done that you have already seen.
+
+- **Background tasks.** maki counts a session as working for as long as a
+  background task runs, with or without a turn. A call moved there with Ctrl+B
+  and a subagent end, and then wake the agent, so that is right for them. A
+  command the model started with `background = true` may be a server, and would
+  hold back every done, so the package knows those by the input of their
+  `ToolDone` and doesn't count them. The rule is Claude Code's (V8). maki lists
+  a batch as one task and each call still running in it as another, `ID/N`, so
+  the package reads the calls of a batch too.
+- **The order of the events** (V22). maki fires a turn's events as it takes them
+  off its queue. Then, once per frame, it compares each session's status with
+  the last one it reported, and after that the tasks. So a turn that fits in one
+  frame shows no `working` at all, which is why `TurnStart` counts by itself;
+  and after `TurnEnd` a `working` can come from a server that maki hasn't
+  reported as a task yet, which is why the server counts from its `ToolDone`.
+- **The calls.** maki runs handlers one after another, so none may wait: each
+  starts a coroutine, and a semaphore lets one call run at a time, in order.
+  Only the handler of `SessionEnd` waits, because maki waits for it, up to 2 s,
+  before it exits. What was still queued is dropped then, and nothing follows
+  the off.
+- **maki's pid.** No function of its API gives it. But maki itself starts each
+  job, so the package runs `sh -c 'exec "$0" "$@" --pid "$PPID"'`: the parent of
+  that `sh` is maki, the process that owns the pane's terminal. A `maki -p` that
+  maki's bash tool runs loads the package too and inherits `TMUX_PANE`, but it
+  has no terminal, so the check that drops a `claude -p` drops it (V24).
+- **Where the package finds things.** `TMUX_PANE` is in maki's environment, and
+  with no `TMUX` or `TMUX_PANE` the package does nothing. maki names a chunk
+  after its file with symlinks resolved, so the name leads through the link to
+  this checkout's `bin/pigeon`; `PIGEON_BIN` names another, for tests.
+- **What it reads.** Of a tool's input, whether it asks for the background,
+  never the command. maki cuts the prompt and the tool's input out of the events
+  of a package without the `session_read` permission, and warns on screen about
+  each such event the package listens for, so `plugin.toml` asks for it.
+
+maki also reports its state to the terminal in OSC 7501, as hax does, and wraps
+it for tmux's passthrough. The package serves better than a tap on that report:
+it needs no alias and leaves the pane's one pipe free, it knows why a turn
+stopped, and it can tell a server from work: maki's report stays `working` while
+a server runs.
+
 ## hangman
 
 [hangman](https://github.com/jvinet/hangman) runs an agent's commands for
@@ -568,8 +641,9 @@ sends one push through the same function, whatever AFK and the delay say.
 
 Pigeon is installed as a git clone, and every part of it names that clone by
 path. tmux records where it loaded `pigeon.tmux` from (`@pigeon-root`), and
-`pigeon install` writes the clone's `bin/pigeon`, Pi extension and OpenCode
-directory into each harness's config; `pigeon status` checks that they agree.
+`pigeon install` writes the clone's `bin/pigeon` and Pi extension into those
+harnesses' settings, and links its OpenCode and maki directories into theirs;
+`pigeon status` checks that they agree.
 TPM keeps the clone (`set -g @plugin`, in `~/.tmux/plugins/pigeon`) and updates
 it with `git pull`; a `run-shell` line loads a clone kept by hand. There is no
 `make install`: a copy of the files would lose the `git pull` that updates the
@@ -601,6 +675,21 @@ is left empty. Install then uninstall is equal to the original under `jq -S`. jq
 may reformat whitespace. One case does not round-trip: an event whose array was
 empty before install is removed. `pigeon status` checks that every event has
 Pigeon's hook and that each runs this checkout.
+
+`pigeon install opencode` and `pigeon install maki` edit no file. Each makes one
+symlink, to this checkout's `integrations/opencode` or `integrations/maki`:
+
+- `~/.config/opencode/plugins/pigeon` (`XDG_CONFIG_HOME` moves it).
+- `~/.local/share/maki/site/pack/pigeon/start/pigeon` (`XDG_DATA_HOME` moves it,
+  on macOS too). maki's docs call this installing by hand: maki grants the
+  package exactly what its `plugin.toml` asks for, with no approval step, and
+  loads every package under `start` as it starts. The group, `pack/pigeon`, is
+  Pigeon's own, so uninstall removes it too, unless something else is in it.
+
+A link is Pigeon's when it leads to some checkout's directory of that name.
+Install replaces such a link, even one to a checkout that is gone, and touches
+nothing else it finds there. The code is shared (`pigeon_link_*`), so another
+harness that loads a directory needs only its place.
 
 `pigeon install hax` writes nothing: hax has no config Pigeon could add to, and
 its wiring is an alias in your shell's rc file, which install prints and
@@ -773,6 +862,43 @@ Each is measured before anything is built on it.
 | V18 | kingpin, run from a shell in a pane, owns the pane's terminal as its foreground group, and so does a session its `/takeover` opens      | kingpin            | **Holds** (kingpin with `notify`, 2026-12-08): from an interactive bash in a private tmux server, every event with kingpin's pid counted; during a `/takeover`, `pigeon state claude` with the session's pid counted too. A change takes 22 ms at p50 and 31 ms at p95. See below                                                                                                                                                                              |
 | V19 | A pane target's format reads its window's `@pigeon-attn`                                                                                | kingpin            | **Holds** (tmux 3.8 and 3.5a, 2026-12-08). `display-message -p -t %N '#{@pigeon-attn}'` read `1` while the window's option was set, and nothing once it was unset; the exit tests pass on both                                                                                                                                                                                                                                                                 |
 | V20 | A pane id names one row of `list-panes -a`, and one session for `switch-client`                                                         | The panes list     | **Doesn't hold** (tmux 3.8, 2026-12-10; the suites that pin it pass on 3.5a). With sessions g1 and g2 grouped (`new-session -t g1 -s g2`), `list-panes -a` listed each of their panes twice, under `$0` and `$1`. With client 1 on g1 and client 2 on g2, after client 1's input, `switch-client -c CLIENT2 -Z -t %2` moved client 2 into g1, and so moved client 1's view to `%2` as well. `-t '$1:@2.%2'` kept client 2 in g2. `list-clients -F '#{session_id}'` gave each client's own session. Through the popup, the client that presses Enter has the latest input, so its own session won there. See _The panes list_ |
+| V21 | A maki package can name its pane, its checkout and its maki's pid, and can run a program                                                | maki               | **Holds** (maki 0.8.2, 2026-12-22), with a detour for the pid. The package runs in the TUI's process, so `TMUX_PANE` names the pane, and a chunk's name is its file with symlinks resolved. No function gives maki's pid, but maki itself starts each job, so the job's `$PPID` is maki, and it owned the pane's terminal as its foreground group                                                                                                              |
+| V22 | maki's events say when a turn starts, waits on you and ends                                                                             | maki               | **Holds, with two catches** (0.8.2, 2026-12-22). maki compares the status, and then the tasks, once per frame, so a short turn may show no `working`, and a status can count a server before maki reports it. And Esc sends only `idle`. See below                                                                                                                                                                                                             |
+| V23 | maki's events tell a background task that the agent waits on from one that may never end                                                | maki               | **Only with a record** (0.8.2, 2026-12-22). Status and task events are alike for both. Only the `ToolDone` before them says that the model asked for the background. See below                                                                                                                                                                                                                                                                                 |
+| V24 | A child `maki -p` can be told from the pane's own maki, and a hangman client that maki's bash tool runs has the pane's `TMUX_PANE` and descends from it | maki, hangman      | **Holds** (0.8.2, 2026-12-22). maki's bash tool passes `TMUX_PANE` on, and runs its commands with no terminal. A `maki -p` run from it was dropped (`does not own pane %0's terminal`), and `pigeon hook hangman wait`, run by a script there with the script's pid as `HANGMAN_PID`, held the pane until its `end`                                                                                                                                                       |
+| V25 | maki waits for the package's last call when it quits, and a call stays under 50 ms                                                      | maki               | **Holds at p95** (0.8.2, 2026-12-22). `SessionEnd` gives its handlers about 2 s, and maki exits once they return. See below for the times; one change of 100 took 64.5 ms                                                                                                                                                                                                                                                                                      |
+
+**V22 and V23, measured** on a private tmux server: maki 0.8.2 with a stub model
+behind its `llama-cpp` provider, and a package that logged each event. The
+events, in order; `status` is `SessionStatusChanged`, `task` is
+`TaskStatusChanged`:
+
+| What happened                              | The events                                                                                                                        |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| A turn                                     | `TurnStart`, status `working`, `TurnEnd` (`finished`), status `idle`. The first two also came the other way round                 |
+| A permission prompt, allowed               | `TurnStart`, status `working`, `needs_input` (`Permission requested: bash`), `working`, then `ToolDone`, `TurnEnd`, status `idle` |
+| Esc, twice                                 | status `idle`, and no `TurnEnd`                                                                                                   |
+| A request refused with HTTP 400            | `TurnError`, status `idle`                                                                                                        |
+| A reply cut at the token limit             | `TurnEnd` (`max_tokens`), status `idle`                                                                                           |
+| `/compact`                                 | status `working`, `CompactionDone`, status `idle`; with no `CompactionDone` when it was stopped or refused                        |
+| A call moved to the background with Ctrl+B | `ToolDone`, task `working`, `TurnEnd`. As it ended: task `done`, `TurnStart` (`text` empty), `TurnEnd`, status `idle`             |
+| A command the model started there          | `ToolDone` (`input.background` true), `TurnEnd`, task `working`. As it ended: the same as the moved call                          |
+| A turn while that command ran              | `TurnStart`, `TurnEnd`: the status stayed `working`                                                                               |
+| Esc, twice, in such a turn                 | none                                                                                                                              |
+| `/new`, `/reload`, `/exit`                 | `SessionEnd`, with `reset`, `reload` and `shutdown`                                                                               |
+
+**V25, measured** on a shared Linux VM (8 cores, load average 1.3), 100 calls
+each, run and timed inside maki as the package makes them (`sh`, then
+`bin/pigeon`):
+
+| Call                                 | p50     | p95     | Max     |
+| ------------------------------------ | ------- | ------- | ------- |
+| A change of state: read, `ps`, write | 28.6 ms | 37.0 ms | 64.5 ms |
+| The same state again: one read       | 17.5 ms | 22.6 ms | 32.0 ms |
+
+maki waits for no call but the last, so these delay the tab, never the agent. A
+push outlives the call that started it, as in the other harnesses (V6): with a
+1 s settle delay, each arrived after its call had ended.
 
 **V18, measured** end to end, with a kingpin build that has the `notify`
 setting and the fake claude and gh of kingpin's own test suite, each run from an
@@ -910,6 +1036,30 @@ an agent in another terminal.
 
 ## Decisions made while building
 
+- **A server's done was lost on a busy machine.** The first cut of the maki
+  package learned that a task was a server when maki reported the task. Alone,
+  its end-to-end test passed; with 20 at once, the case with a server failed in
+  5 of 120 runs, then in 11 of 200. The pane went running, done, running, off. A
+  whole turn had fit in one frame, so maki reported `working` after `TurnEnd`,
+  and only then the task: for a moment nothing explained the `working`, so it
+  counted as new work and wiped the done. The package now counts a server from
+  its `ToolDone`, which comes before both, and 100 runs of every case, 20 at
+  once, passed. `test/unit.lua` pins the order.
+- **A batch's calls are tasks too.** The first cut marked only the batch as a
+  server. maki also reported the call that still ran in it, `ID/2`, so the pane
+  stayed running.
+- **`/compact` ends in done.** The first cut left the pane off, because maki
+  counts a compaction as no turn. But maki rings for it as it does for a turn,
+  and hax reports done for one, so you would expect the red tab.
+- **maki 0.8.2 is the floor** because it is the release this was measured on. By
+  their docs, 0.7.4 (the first whose `needs_input` says what maki waits on) to
+  0.8.1 fire the same events, but the package has run on none of them. maki
+  skips a package that asks for a newer maki, and says so, which beats a tab
+  that shows the wrong state.
+- **A test that stops at the first `done` can't see one that came too early.**
+  The end-to-end case for a call moved to the background did, and stayed green
+  with its rule broken. It now waits for the reply of the turn that the result
+  woke, then compares every change.
 - **kingpin reports its run, not its workers.** Following a worker would take a
   path for each harness, and would still be wrong between turns: a run waiting
   on checks has no worker, and a worker's done is the lead's to judge. kingpin
