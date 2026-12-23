@@ -25,10 +25,12 @@
 --   started in the background may be a server that never ends, so it holds
 --   back no done. A call you moved may be one too, so what still runs when you
 --   start a turn, in any session, holds back no done from then on.
+-- - A task that you stop wakes no turn, and with another one left, no idle
+--   comes either.
 -- - maki fires a turn's events as they come, but compares the status once per
 --   frame, and then the tasks. A whole turn can fit in a frame, and a status
 --   can name a task's work before the task is reported.
--- - Esc sends no TurnEnd, only idle.
+-- - Esc sends no TurnEnd, only idle, and not even that beside a task.
 --
 -- Each change runs this checkout's bin/pigeon, one call at a time, in order. A
 -- plugin can't learn maki's pid, but maki starts each job itself, so the pid
@@ -310,13 +312,23 @@ on("ToolDone", function(data)
 end)
 
 on("TaskStatusChanged", function(data)
-  local tasks = session(data.session_id).tasks
+  local s = session(data.session_id)
   if data.status == "working" then
-    tasks[data.id] = tasks[data.id] or "awaited"
+    s.tasks[data.id] = s.tasks[data.id] or "awaited"
     show()
-  else
-    -- Its end shows nothing: the turn it wakes, or idle, follows.
-    tasks[data.id] = nil
+    return
+  end
+  -- Its end shows nothing: the turn it wakes, or idle, follows.
+  s.tasks[data.id] = nil
+  if data.status == "cancelled" then
+    -- You stopped it, so no turn follows, and idle comes, before or after
+    -- this, only when no other task runs. Pigeon drops a done while a hangman
+    -- request waits, and this may have been one, so the state is sent even if
+    -- it was before.
+    shown = nil
+    if next(s.tasks) or not s.working then
+      show()
+    end
   end
 end)
 

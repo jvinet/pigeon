@@ -372,6 +372,13 @@ an Esc must not bring back a done that you have already seen.
   so the package does as well. maki also mends broken JSON, and the package
   doesn't: a server that it misses that way is one more call you moved, and
   holds back a done until you start a turn.
+- **A task you stop** in `/tasks` wakes no turn, and `idle` comes only when no
+  other task runs, so the package works the state out on its `cancelled`. It
+  sends the state even if it sent it before: Pigeon drops a done while the pane
+  holds a hangman request, and the task may have been that request's client.
+  maki reports the stop as it kills the client, with nothing after it, so a
+  Pigeon that looks before the client is dead drops the done once more, and the
+  pane waits for the next turn. That was 1 of 100 stops with 20 makis at once.
 - **The order of the events** (V22). maki fires a turn's events as it takes them
   off its queue. Then, once per frame, it compares each session's status with
   the last one it reported, and after that the tasks. So a turn that fits in one
@@ -895,6 +902,7 @@ events, in order; `status` is `SessionStatusChanged`, `task` is
 | A call moved to the background with Ctrl+B | `ToolDone`, task `working`, `TurnEnd`. As it ended: task `done`, `TurnStart` (`text` empty), `TurnEnd`, status `idle`             |
 | A command the model started there          | `ToolDone` (`input.background` true), `TurnEnd`, task `working`. As it ended: the same as the moved call                          |
 | A turn while that command ran              | `TurnStart`, `TurnEnd`: the status stayed `working`                                                                               |
+| A task stopped in `/tasks`                 | task `cancelled`, alone while another task runs; otherwise status `idle` came first                                               |
 | Esc, twice, in such a turn                 | none                                                                                                                              |
 | `/new`, `/reload`, `/exit`                 | `SessionEnd`, with `reset`, `reload` and `shutdown`                                                                               |
 

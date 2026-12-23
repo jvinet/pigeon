@@ -384,6 +384,9 @@ asks to run a program, to read the environment, and to read the session.
   until your next turn ends, or the task does. A `/compact` doesn't clear it.
   And `/compact` beside a command that holds back no done shows no running
   marker.
+- **A hangman request that you stop in `/tasks`** lets its pane go to done, if
+  its client is dead by the time Pigeon looks. On a busy machine it may not be,
+  and the pane then stays as it was until your next turn.
 - **A `/compact` that fails goes off**, as one you stop does: maki doesn't say
   which it was.
 - **maki's bell can recolor the tab.** maki rings the terminal's bell when it

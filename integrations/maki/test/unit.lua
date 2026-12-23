@@ -402,14 +402,34 @@ case("a command the model started in the background may be a server: each turn's
   expect(t.states(), "off, running, done, running, done, running, done")
 end)
 
-case("a server stopped by hand changes nothing", function()
+case("a task you stop by hand: how the turn ended again, as Pigeon drops a done that a hangman request holds", function()
+  -- maki compares the status before the tasks, so idle can come first.
+  for _, idle_first in ipairs({ false, true }) do
+    local t = start()
+    t.status(A, "working")
+    t.turn_starts(A)
+    t.background(A, "call_1", "bash", true)
+    t.turn_ends(A)
+    if idle_first then
+      t.status(A, "idle")
+    end
+    t.task(A, "call_1", "bash", "cancelled")
+    if not idle_first then
+      t.status(A, "idle")
+    end
+    expect(t.states(), "off, running, done, done")
+  end
+end)
+
+case("a moved call you stop beside a server: done, though neither a turn nor idle follows", function()
   local t = start()
   t.status(A, "working")
   t.turn_starts(A)
   t.background(A, "call_1", "bash", true)
+  t.background(A, "call_2", "bash", false)
   t.turn_ends(A)
-  t.task(A, "call_1", "bash", "cancelled")
-  t.status(A, "idle")
+  expect(t.states(), "off, running")
+  t.task(A, "call_2", "bash", "cancelled")
   expect(t.states(), "off, running, done")
 end)
 
