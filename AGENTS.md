@@ -159,7 +159,9 @@ docs/design/pigeon.md            the design, the premises measured, decisions ma
   each event, from what it has noted of every session, and calls Pigeon only on
   a change. A command the model started in the background may be a server, so it
   holds back no done, as for Claude Code (V8): the package knows one by its
-  `ToolDone`, which comes first.
+  `ToolDone`, which comes first, with the input as the model wrote it, in any
+  shape that maki takes. A call you moved there holds one back until you start
+  another turn.
 - **OpenCode and maki are wired by a symlink**, through the `pigeon_link_*`
   functions in `lib/install.sh`. A link is Pigeon's when it leads to some
   checkout's `integrations/NAME`; anything else in its place is left alone.

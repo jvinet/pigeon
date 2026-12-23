@@ -329,7 +329,7 @@ on maki 0.8.2 (V21 to V25), the release that `plugin.toml` asks for:
 
 | maki event             | data                                         | What the package notes                                                       |
 | ---------------------- | -------------------------------------------- | ---------------------------------------------------------------------------- |
-| `TurnStart`            | `session_id`                                 | A turn runs                                                                  |
+| `TurnStart`            | `text`, empty when a task's result woke it   | A turn runs, and whether you started it                                      |
 | `TurnEnd`              | `reason`                                     | It ended: `finished`, or on `max_tokens`, `max_turns` or `max_budget`        |
 | `TurnError`            | (`message` holds the server's reply; unread) | It ended on `error`                                                          |
 | `SessionStatusChanged` | `status`, and `attention` for `needs_input`  | maki counts the session as working, waiting on you, or idle                  |
@@ -355,17 +355,23 @@ an Esc must not bring back a done that you have already seen.
 
 - **Background tasks.** maki counts a session as working for as long as a
   background task runs, with or without a turn. A call moved there with Ctrl+B
-  and a subagent end, and then wake the agent, so that is right for them. A
-  command the model started with `background = true` may be a server, and would
+  and a subagent mostly end, and then wake the agent, so that is right for them.
+  A command the model started with `background = true` may be a server, and would
   hold back every done, so the package knows those by the input of their
   `ToolDone` and doesn't count them. The rule is Claude Code's (V8). maki lists
   a batch as one task and each call still running in it as another, `ID/N`, so
   the package reads the calls of a batch too.
+- **A call you moved may be a server too**, and nothing tells it from a build.
+  So the pane waits for it only until you start a turn, in any session: from
+  then on it holds back no done, as a command the model started doesn't. Claude
+  Code needs no such rule, because `idle_prompt` clears its marker.
 - **How a model writes the call.** `ToolDone` has the input as the model wrote
   it, before maki converts it. maki takes `"true"` for `true`, and in a batch a
   string of JSON for the list or for a call, one call with no list, parameters
   in a table, beside the tool, or some in each, and `functions.bash` for `bash`,
-  so the package does as well.
+  so the package does as well. maki also mends broken JSON, and the package
+  doesn't: a server that it misses that way is one more call you moved, and
+  holds back a done until you start a turn.
 - **The order of the events** (V22). maki fires a turn's events as it takes them
   off its queue. Then, once per frame, it compares each session's status with
   the last one it reported, and after that the tasks. So a turn that fits in one
@@ -1050,6 +1056,13 @@ an agent in another terminal.
   counted as new work and wiped the done. The package now counts a server from
   its `ToolDone`, which comes before both, and 100 runs of every case, 20 at
   once, passed. `test/unit.lua` pins the order.
+- **A dev server you moved hid every later done.** The first cut waited for a
+  moved call until it ended, because a moved call ends. maki's own docs move
+  `Start the dev server`. Two turns and a refused one after it changed nothing
+  and pushed nothing, in any session of that maki. A turn you start now stops
+  the wait. The turn it was moved in still shows running until then, and so does
+  a turn that another task's result woke: a moved build beside it may be what
+  the agent waits for.
 - **Only `true` counted as a request for the background.** maki also ran six
   other ways to write one, and the pane then waited for that server. The test
   gives each its own maki: with all of them in one session, a `running` that

@@ -373,14 +373,17 @@ asks to run a program, to read the environment, and to read the session.
 - **One maki can have several sessions open.** The pane shows the most urgent:
   needs-input, then running, then an error, then done.
 - **Background work.** A call you moved to the background (Ctrl+B) and a
-  subagent end, and then wake the agent, so the pane stays running until the
-  agent has read the result. A command the model itself started in the
-  background may be a server that never ends, so each turn beside it still ends
-  in done. If the command does end, maki wakes the agent for one more turn,
-  which ends in a done of its own.
-- **Esc while such a command runs** fires no event, so the pane stays running
-  until your next turn ends, or the command does. And `/compact` beside one
-  shows no running marker.
+  subagent mostly end, and then wake the agent, so the pane stays running until
+  the agent has read the result. But a call you moved may also be a server. So
+  once you start another turn, in any of maki's sessions, that turn ends in done
+  whatever still runs. A command the model itself started in the background may
+  be a server that never ends, so even the turn that started it ends in done. If
+  such a command or call does end, maki wakes the agent for one more turn, which
+  ends in a done of its own.
+- **Esc while a background task runs** fires no event, so the pane stays running
+  until your next turn ends, or the task does. A `/compact` doesn't clear it.
+  And `/compact` beside a command that holds back no done shows no running
+  marker.
 - **A `/compact` that fails goes off**, as one you stop does: maki doesn't say
   which it was.
 - **maki's bell can recolor the tab.** maki rings the terminal's bell when it
