@@ -157,11 +157,20 @@ docs/design/pigeon.md            the design, the premises measured, decisions ma
   before maki reports it as a task (V22), so
   `integrations/maki/plugin/pigeon.lua` works the pane's state out again after
   each event, from what it has noted of every session, and calls Pigeon only on
-  a change. A command the model started in the background may be a server, so it
+  a change, or after you stopped a task, when Pigeon may have dropped the last
+  call. A command the model started in the background may be a server, so it
   holds back no done, as for Claude Code (V8): the package knows one by its
   `ToolDone`, which comes first, with the input as the model wrote it, in any
-  shape that maki takes. A call you moved there holds one back until you start
-  another turn.
+  shape that maki takes except JSON so broken that maki has to mend it. A call
+  you moved there holds one back until you say something more. A subagent always
+  holds one back.
+- **What maki has no event for is in its history** (V26). An Esc beside a
+  background task, a message typed while a turn runs, and a turn started with
+  only an image fire nothing that says so. The package reads
+  `maki.session.messages` for them. Many messages there have the role `user`
+  and are not the user's: a tool's results (with images), a task's result, a
+  nudge, a compaction's summary. And `TurnStart` comes before the message lands,
+  so the history may still end in the last turn's Esc.
 - **OpenCode and maki are wired by a symlink**, through the `pigeon_link_*`
   functions in `lib/install.sh`. A link is Pigeon's when it leads to some
   checkout's `integrations/NAME`; anything else in its place is left alone.

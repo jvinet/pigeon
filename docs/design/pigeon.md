@@ -339,7 +339,8 @@ on maki 0.8.2 (V21 to V26), the release that `plugin.toml` asks for:
 | `SessionEnd`           | `reason`                                     | `shutdown`, `completed`, `reload`: the package ends. Others: forget it       |
 
 After each event the package works out the pane's state from all of maki's
-sessions, and runs `pigeon state maki` only when that changed:
+sessions, and runs `pigeon state maki` when that changed, or after you stopped a
+task (below):
 
 1. **needs-input**, if a session waits on you. `--wait` is maki's `attention`:
    `Permission requested: bash`, `Question requested`, `Plan ready`.
