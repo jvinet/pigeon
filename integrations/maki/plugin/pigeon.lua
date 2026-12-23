@@ -34,6 +34,7 @@
 --   can name a task's work before the task is reported.
 -- - Esc sends no TurnEnd, only idle, and not even that beside a task. The
 --   history then ends in a marker of maki's.
+-- - A compaction or a rewind replaces the history. maki keeps the old one.
 --
 -- Each change runs this checkout's bin/pigeon, one call at a time, in order. A
 -- plugin can't learn maki's pid, but maki starts each job itself, so the pid
@@ -190,21 +191,35 @@ local function mark_servers(tasks, id, tool, input)
   end
 end
 
--- newest returns the newest message in S's history that MATCHES, or nil. It
--- reads from the end, and more each time, because a history can be long.
+-- histories lists S's histories, newest first: the current one, then each that
+-- a compaction or a rewind replaced.
+local function histories(s)
+  return maki.session.windows({ session = s.id }) or {}
+end
+
+-- newest returns the newest message in S's histories that MATCHES, or nil.
 local function newest(s, matches)
-  local last = 8
-  while true do
-    local messages = maki.session.messages({ session = s.id, last = last }) or {}
-    for i = #messages, 1, -1 do
-      if matches(messages[i]) then
-        return messages[i]
+  for _, history in ipairs(histories(s)) do
+    -- The current one is read from the end, and more each time, because it can
+    -- be long. maki parses a replaced one whole, whatever part is asked for.
+    local last = history.id == "current" and 8 or nil
+    local read
+    repeat
+      local messages = maki.session.messages({ session = s.id, window = history.id, last = last }) or {}
+      read = last == nil or #messages < last
+      last = last and last * 8
+      for i = #messages, 1, -1 do
+        if messages[i].compaction then
+          -- What a compaction wrote begins the history: its summary, and
+          -- before it a question that has your role. What you said is in the
+          -- history it replaced.
+          read = true
+          break
+        elseif matches(messages[i]) then
+          return messages[i]
+        end
       end
-    end
-    if #messages < last then
-      return nil
-    end
-    last = last * 8
+    until read
   end
 end
 
@@ -264,11 +279,8 @@ local function hear(s)
       waits = waits or kind == "moved"
     end
   end
-  -- A compaction's summary is no message of yours, though it has your role.
-  local said = waits and newest(s, function(m)
-    return m.compaction or yours(m)
-  end)
-  if said and not said.compaction then
+  local said = waits and newest(s, yours)
+  if said then
     let_go(said.created_at)
   end
 end

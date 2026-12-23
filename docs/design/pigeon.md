@@ -379,7 +379,10 @@ an Esc must not bring back a done that you have already seen.
   moved, the package looks in the session's history (V26) for your last message,
   and lets go of each call whose receipt is no newer. A message is yours if it
   has the role `user` and is no tool's result, no observation (a task's result),
-  nothing that maki hides (a nudge), and not part of a compaction's summary.
+  nothing that maki hides (a nudge), and not the question that a compaction's
+  summary answers. A compaction takes your messages and the receipts out of the
+  history, but maki keeps each history that it replaces, so the package looks on
+  there.
 - **Esc beside a background task** sends no event at all, and to the package that
   turn would run on, and hide the end of every turn in maki's other sessions.
   But maki ends the history with a marker of its own, so whenever the package
@@ -966,13 +969,21 @@ have the role `user`:
 | What a tool returned                   | `tool_result` | `receipts` names each call that moved to the background   |
 | A background task's result             | `text`        | `kind` is `observation`                                   |
 | maki's marker for an Esc               | `text`        | `display_text` is empty, as in all that maki doesn't show |
-| The question that a compaction answers | `text`        | The summary after it has `compaction`                     |
+| The question that a compaction answers | `text`        | The summary after it, the assistant's, has `compaction`   |
+
+`maki.session.windows` lists the session's histories, the current one and each
+that a compaction or a rewind replaced (2026-12-23). A `/compact` left
+the question and the summary in the current one.
 
 Reading the last message of a history with 4,096 messages of 4,000 characters
 took 0.014 ms of CPU time at the median of 20 reads (at most 0.06 ms), the last
 512 took 2.9 ms, and all of it 28 ms. The package reads the last message at each
 event of a session with a turn and a task, and goes further back only at a
-turn's end beside a call you moved.
+turn's end beside a call you moved. maki parses a replaced history from disk at
+each read: with 4,096 such messages (16.8 MB), the last message took 30 ms and
+all of it 60 ms at the median of 20 reads (at most 38 and 72 ms), where the list
+of histories took 0.08 ms. So the package reads one only for a receipt or a
+message that a compaction took away.
 
 **V18, measured** end to end, with a kingpin build that has the `notify`
 setting and the fake claude and gh of kingpin's own test suite, each run from an
@@ -1140,6 +1151,8 @@ an agent in another terminal.
   to the package its turn still runs, and a compaction can happen inside a turn.
   By maki's source, `AutoCompacting` comes before one that maki starts there,
   but not before one that a plugin asks for, so it can't tell the two apart.
+- **A compaction hid the receipts.** After one, an image alone no longer let go
+  of a server you had moved, because its receipt was gone from the history.
 - **The history's `user` messages are mostly not yours.** A search that takes
   any with a text or an image lets go of a build you have just moved. By maki's
   source, a tool's result carries its images in a message with that role, and

@@ -283,6 +283,12 @@ class Maki {
 		await this.shows("Cancelled");
 	}
 
+	/** Runs /compact, until maki shows that it is over. */
+	async compact() {
+		this.say("/compact");
+		await this.shows("Compacted in");
+	}
+
 	/** Attaches an image to the input, by pasting the path of its file. */
 	async attach(file) {
 		await this.until(() => {
@@ -522,6 +528,19 @@ const cases = [
 			await maki.turns("running", "done");
 		},
 	})),
+	{
+		name: "an image you send with no text after a /compact, beside a server you moved before it: done",
+		args: ["--yolo"],
+		async play(maki) {
+			await maki.ready();
+			await maki.move(`bash ${SERVE}`);
+			await maki.turns("running");
+			await maki.compact();
+			await maki.attach(IMAGE);
+			maki.key("Enter");
+			await maki.turns("done");
+		},
+	},
 	{
 		name: "Esc in a turn beside a server: the turns of another session still end in done, or in their error",
 		args: ["--yolo"],

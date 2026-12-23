@@ -29,7 +29,8 @@ local function start(opts)
   opts = opts or {}
   local t = { calls = {}, log = {}, handlers = {}, reads = {} }
   local tasks = {}
-  local histories, clock = {}, 0
+  -- Of each session: its current history, and those it replaced, oldest first.
+  local histories, replaced, unsaved, clock = {}, {}, {}, 0
 
   -- wait parks the running task until READY returns true.
   local function wait(ready)
@@ -84,16 +85,33 @@ local function start(opts)
         wait(function()
           return true
         end)
-        t.reads[#t.reads + 1] = o.last
+        local window = o.window or "current"
+        t.reads[#t.reads + 1] = window .. ":" .. (o.last or "all")
         local all = histories[o.session]
+        if window ~= "current" then
+          all = replaced[o.session][tonumber(window)]
+        end
         if not all then
           return nil, "session not found"
         end
         local newest = {}
-        for i = math.max(1, #all - o.last + 1), #all do
+        for i = math.max(1, #all - (o.last or #all) + 1), #all do
           newest[#newest + 1] = all[i]
         end
         return newest
+      end,
+      windows = function(o)
+        wait(function()
+          return true
+        end)
+        if not histories[o.session] then
+          return nil, "session not found"
+        end
+        local all = { { id = "current", kind = "current" } }
+        for i = #(replaced[o.session] or {}), 1, -1 do
+          all[#all + 1] = { id = tostring(i), kind = "unknown" }
+        end
+        return all
       end,
     },
     log = {
@@ -226,6 +244,35 @@ local function start(opts)
       content = { { type = "tool_result", content = SECRET }, o.image and { type = "image" } },
       receipts = o.call and { "call_0", o.call },
     })
+  end
+
+  -- replaces puts HISTORY in place of a session's own. maki lists the old one
+  -- once it is saved.
+  local function replaces(id, history)
+    unsaved[#unsaved + 1] = { id = id, history = histories[id] }
+    histories[id] = history
+  end
+
+  function t.saves()
+    for _, old in ipairs(unsaved) do
+      replaced[old.id] = replaced[old.id] or {}
+      table.insert(replaced[old.id], old.history)
+    end
+    unsaved = {}
+  end
+
+  -- compacts puts a summary in place of a session's history. After it comes
+  -- NUDGE, if any: maki's word to go on, inside a turn, or the instructions
+  -- that your config adds. The old history is saved only after the event.
+  function t.compacts(id, nudge)
+    replaces(id, {})
+    t.says(id, "What did we do so far?")
+    t.lands(id, { role = "assistant", compaction = { len = 2 }, content = { { type = "text", text = SECRET } } })
+    if nudge then
+      t.hidden(id, nudge)
+    end
+    t.fire("CompactionDone", id, { summary = SECRET })
+    t.saves()
   end
 
   -- Your message lands only after maki fired the event.
@@ -391,11 +438,11 @@ case("/compact beside a server: running, then done, which Pigeon would drop afte
   t.turn_starts(A)
   t.background(A, "call_1", "bash", true)
   t.turn_ends(A)
-  t.fire("CompactionDone", A, { summary = SECRET })
+  t.compacts(A)
   expect(t.states(), "off, running, done, running, done")
   -- While another session works, it changes nothing.
   t.turn_starts(B)
-  t.fire("CompactionDone", A, { summary = SECRET })
+  t.compacts(A)
   expect(t.states(), "off, running, done, running, done, running")
 end)
 
@@ -545,9 +592,8 @@ case("a call you moved after your last message, or none of yours: running", func
     ["another task's result"] = function(t)
       t.lands(A, { role = "user", kind = "observation", content = { { type = "text", text = SECRET } } })
     end,
-    ["a summary, after a compaction"] = function(t)
-      t.says(A)
-      t.lands(A, { role = "assistant", compaction = { len = 2 }, content = { { type = "text", text = SECRET } } })
+    ["a compaction's question and its summary"] = function(t)
+      t.compacts(A, "go on")
     end,
   }
   for name, land in pairs(after) do
@@ -592,9 +638,37 @@ case("your last message is found however long the turn went on after it, and rea
   t.reads = {}
   t.turn_starts(A)
   t.turn_ends(A)
-  for _, last in ipairs(t.reads) do
-    expect(last, 1)
+  for _, read in ipairs(t.reads) do
+    expect(read, "current:1")
   end
+end)
+
+case("after a compaction, an image you send alone: done beside a call you moved before it, in any session", function()
+  for _, id in ipairs({ A, B }) do
+    local t = start()
+    t.status(A, "working")
+    t.turn_starts(A)
+    t.background(A, "call_1", "bash", false)
+    t.turn_ends(A)
+    t.compacts(A)
+    t.compacts(A)
+    t.image_starts(id)
+    expect(t.states(), "off, running")
+    t.turn_ends(id)
+    expect(t.states(), "off, running, done")
+  end
+end)
+
+case("a message you type in the turn that you move a call in, then a compaction in that turn: done", function()
+  local t = start()
+  t.status(A, "working")
+  t.turn_starts(A)
+  t.background(A, "call_1", "bash", false)
+  t.says(A)
+  t.replies(A)
+  t.compacts(A, "go on")
+  t.turn_ends(A)
+  expect(t.states(), "off, running, done")
 end)
 
 case("Esc in a turn beside a task: the turns of another session show done, or their error", function()

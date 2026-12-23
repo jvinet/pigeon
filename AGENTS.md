@@ -170,8 +170,11 @@ docs/design/pigeon.md            the design, the premises measured, decisions ma
   only an image fire nothing that says so. The package reads
   `maki.session.messages` for them. Many messages there have the role `user`
   and are not the user's: a tool's results (with images), a task's result, a
-  nudge, a compaction's summary. And `TurnStart` comes before the message lands,
-  so the history may still end in the last turn's Esc.
+  nudge, the question that a compaction's summary answers. `TurnStart` comes
+  before the message lands, so the history may still end in the last turn's Esc.
+  And a compaction or a rewind replaces the history, so the package also looks
+  for the user's words in those it replaced
+  (`maki.session.windows`), which maki reads from disk.
 - **OpenCode and maki are wired by a symlink**, through the `pigeon_link_*`
   functions in `lib/install.sh`. A link is Pigeon's when it leads to some
   checkout's `integrations/NAME`; anything else in its place is left alone.
