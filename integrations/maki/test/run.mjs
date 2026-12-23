@@ -57,12 +57,17 @@ const SHAPES = {
  * The model. The last line of the last user message says what it does:
  *   bash CMD     asks for a bash call
  *   SHAPE CMD    asks for one in the background, written as SHAPES has it
+ *   subagent     asks for a subagent in the background, which replies once
+ *                the test calls answer(), and goes on once it calls resume()
  *   hold         starts a reply, and never ends it
  *   fail STATUS  refuses the request
  * It replies to anything else, and to a tool's result, with a line of text.
  */
 let calls = 0;
 let paused;
+const SUBAGENT = "the subagent's prompt";
+let answer, resume;
+const answered = new Promise((resolve) => (answer = resolve));
 const model = http.createServer((req, res) => {
 	let body = "";
 	req.on("data", (d) => (body += d));
@@ -75,6 +80,7 @@ const model = http.createServer((req, res) => {
 		const text = (c) => (typeof c === "string" ? c : (c ?? []).map((p) => p.text ?? "").join("\n"));
 		const said = text(messages.findLast((m) => m.role === "user")?.content).trim().split("\n").pop().trim();
 		const afterTool = messages.at(-1).role === "tool";
+		if (said.endsWith(SUBAGENT)) await answered;
 		const [, verb, arg] = (!afterTool && /^([a-z-]+) ?(.*)$/.exec(said)) || [];
 		if (verb === "fail") {
 			res.statusCode = Number(arg);
@@ -84,9 +90,12 @@ const model = http.createServer((req, res) => {
 		const send = (delta, finish_reason = null) =>
 			res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] })}\n\n`);
 		if (verb === "hold") return send({ role: "assistant", content: "holding" });
-		if (verb === "bash" || Object.hasOwn(SHAPES, verb)) {
+		if (verb === "bash" || verb === "subagent" || Object.hasOwn(SHAPES, verb)) {
 			const bash = { command: arg, description: `the stub's ${verb}` };
-			const [name, args] = verb === "bash" ? ["bash", bash] : SHAPES[verb](bash);
+			const [name, args] =
+				verb === "bash" ? ["bash", bash]
+				: verb === "subagent" ? ["task", { description: "the stub's subagent", prompt: SUBAGENT, background: true }]
+				: SHAPES[verb](bash);
 			const call = { index: 0, id: `call_${++calls}`, type: "function" };
 			send({ role: "assistant", tool_calls: [{ ...call, function: { name, arguments: JSON.stringify(args) } }] });
 			send({}, "tool_calls");
@@ -94,6 +103,7 @@ const model = http.createServer((req, res) => {
 			send({ role: "assistant", content: afterTool ? READ_IT : "a reply" });
 			send({}, "stop");
 		}
+		if (verb === "subagent") resume = pause();
 		res.end("data: [DONE]\n\n");
 	});
 });
@@ -401,6 +411,23 @@ const cases = [
 			await maki.move(SERVE);
 			await maki.newSession();
 			maki.say("hello");
+			await maki.turns("running", "done");
+		},
+	},
+	{
+		name: "a turn you start beside a background subagent: running until maki has read the subagent's answer",
+		args: ["--yolo"],
+		async play(maki) {
+			await maki.ready();
+			maki.say("subagent");
+			// As for a call that you move: the turn goes on once maki has the task.
+			await maki.until(() => / 1 task Ctrl/.test(maki.screen()));
+			resume();
+			await maki.shows(READ_IT);
+			maki.say("hello");
+			await maki.shows("a reply");
+			answer();
+			await maki.until(() => maki.screen().split("a reply").length > 2);
 			await maki.turns("running", "done");
 		},
 	},

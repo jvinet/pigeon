@@ -372,6 +372,25 @@ case("a turn you start in another session than the call you moved: done", functi
   expect(t.states(), "off, running, done")
 end)
 
+case("a turn you start beside a background subagent: running until its result is in, as it always ends", function()
+  for _, asked in ipairs({ true, false }) do
+    local t = start()
+    t.status(A, "working")
+    t.turn_starts(A)
+    t.background(A, "call_1", "task", asked)
+    t.turn_ends(A)
+    t.turn_starts(A)
+    t.turn_ends(A)
+    t.turn(B)
+    expect(t.states(), "off, running")
+    t.task(A, "call_1", "task", "done")
+    t.wakes(A)
+    t.turn_ends(A)
+    t.status(A, "idle")
+    expect(t.states(), "off, running, done")
+  end
+end)
+
 case("a background subagent: running until its result is in, even when the model asked for it", function()
   local t = start()
   t.status(A, "working")

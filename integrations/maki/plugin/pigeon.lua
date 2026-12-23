@@ -20,11 +20,11 @@
 -- - One maki can have several sessions open. The pane shows the most urgent:
 --   needs-input, then running, then an error, then done.
 -- - maki counts a session as working while a background task runs, even after
---   the turn ended. A call you moved there (Ctrl+B) and a subagent mostly end,
---   and wake the agent, so the pane stays running. A command the model itself
---   started in the background may be a server that never ends, so it holds
---   back no done. A call you moved may be one too, so what still runs when you
---   start a turn, in any session, holds back no done from then on.
+--   the turn ended. A subagent ends, and then wakes the agent, so the pane
+--   stays running. A command the model itself started in the background may be
+--   a server that never ends, so it holds back no done. A call you moved there
+--   (Ctrl+B) mostly ends, but may be a server too, so once you start a turn, in
+--   any session, it holds back no done either.
 -- - A task that you stop wakes no turn, and with another one left, no idle
 --   comes either.
 -- - maki fires a turn's events as they come, but compares the status once per
@@ -118,8 +118,9 @@ end
 --   turn     a turn is running
 --   ended    how its last turn ended: "" when it finished, otherwise the
 --            error it stopped on
---   tasks    its background tasks, by id: "awaited", or "server" for one that
---            holds back no done
+--   tasks    its background tasks, by id: "subagent", "moved" for a call that
+--            you may have moved there, or "server" for one that holds back no
+--            done
 local sessions = {}
 
 local function session(id)
@@ -184,11 +185,13 @@ local function mark_servers(tasks, id, tool, input)
   end
 end
 
--- let_go stops the pane from waiting for the tasks that run now.
+-- let_go stops the pane from waiting for the calls you moved to the background.
 local function let_go()
   for _, s in ipairs(sessions) do
-    for id in pairs(s.tasks) do
-      s.tasks[id] = "server"
+    for id, kind in pairs(s.tasks) do
+      if kind == "moved" then
+        s.tasks[id] = "server"
+      end
     end
   end
 end
@@ -315,7 +318,7 @@ end)
 on("TaskStatusChanged", function(data)
   local s = session(data.session_id)
   if data.status == "working" then
-    s.tasks[data.id] = s.tasks[data.id] or "awaited"
+    s.tasks[data.id] = s.tasks[data.id] or (data.plugin == "task" and "subagent" or "moved")
     show()
     return
   end

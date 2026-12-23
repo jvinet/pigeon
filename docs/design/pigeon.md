@@ -335,7 +335,7 @@ on maki 0.8.2 (V21 to V25), the release that `plugin.toml` asks for:
 | `SessionStatusChanged` | `status`, and `attention` for `needs_input`  | maki counts the session as working, waiting on you, or idle                  |
 | `CompactionDone`       | `session_id`                                 | A `/compact` finished, unless a turn runs                                    |
 | `ToolDone`             | `tool`, `tool_id`, `input`                   | Which commands the model itself sent to the background                       |
-| `TaskStatusChanged`    | `id`, `status`                               | Which background tasks run                                                   |
+| `TaskStatusChanged`    | `id`, `status`, `plugin`                     | Which background tasks run, and which are subagents                          |
 | `SessionEnd`           | `reason`                                     | `shutdown`, `completed`, `reload`: the package ends. Others: forget it       |
 
 After each event the package works out the pane's state from all of maki's
@@ -362,9 +362,11 @@ an Esc must not bring back a done that you have already seen.
   a batch as one task and each call still running in it as another, `ID/N`, so
   the package reads the calls of a batch too.
 - **A call you moved may be a server too**, and nothing tells it from a build.
-  So the pane waits for it only until you start a turn, in any session: from
-  then on it holds back no done, as a command the model started doesn't. Claude
-  Code needs no such rule, because `idle_prompt` clears its marker.
+  So the pane waits for it only until you start another turn, in any session:
+  from then on it holds back no done, as a command the model started doesn't.
+  Claude Code needs no such rule, because `idle_prompt` clears its marker. A
+  subagent, which maki reports with `plugin` `task`, always ends, so the pane
+  waits for it whatever you say.
 - **How a model writes the call.** `ToolDone` has the input as the model wrote
   it, before maki converts it. maki takes `"true"` for `true`, and in a batch a
   string of JSON for the list or for a call, one call with no list, parameters
@@ -384,7 +386,10 @@ an Esc must not bring back a done that you have already seen.
   the last one it reported, and after that the tasks. So a turn that fits in one
   frame shows no `working` at all, which is why `TurnStart` counts by itself;
   and after `TurnEnd` a `working` can come from a server that maki hasn't
-  reported as a task yet, which is why the server counts from its `ToolDone`.
+  reported as a task yet, which is why the server counts from its `ToolDone`. A
+  subagent, or a call you moved, in a turn that short would show a done first,
+  but a model takes far longer than a frame. A test's stub doesn't, so a case
+  with one holds the stub's reply until maki shows the task.
 - **The calls.** maki runs handlers one after another, so none may wait: each
   starts a coroutine, and a semaphore lets one call run at a time, in order.
   Only the handler of `SessionEnd` waits, because maki waits for it, up to 2 s,
@@ -1083,6 +1088,9 @@ an agent in another terminal.
   inside a turn. By maki's source, `AutoCompacting` comes before one that maki
   starts there, but not before one that a plugin asks for, so it can't tell the
   two apart.
+- **A subagent is no server.** Once a turn you start stopped the wait for every
+  task, a question you asked beside a subagent ended in a done while the
+  subagent still worked, and in a second one after its result.
 - **A batch's calls are tasks too.** The first cut marked only the batch as a
   server. maki also reported the call that still ran in it, `ID/2`, so the pane
   stayed running.
