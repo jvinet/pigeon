@@ -1177,6 +1177,9 @@ an agent in another terminal.
   subagent still worked, and in a second one after its result. The first fix
   went by `plugin` `task`, and missed a subagent moved there with Ctrl+B, which
   has none: its case had the model start the subagent in the background.
+- **A test beside a server must see the server.** The end-to-end cases for the
+  shapes of a server's call expect what two plain turns give, so they passed
+  even when no server started. They now wait until maki counts the task.
 - **A batch's calls are tasks too.** The first cut marked only the batch as a
   server. maki also reported the call that still ran in it, `ID/2`, so the pane
   stayed running.

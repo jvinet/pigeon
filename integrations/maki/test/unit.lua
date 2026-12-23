@@ -1056,6 +1056,25 @@ case("several sessions: needs-input beats running, which beats an error, which b
   expect(t.states(), "off, running, needs-input --wait Question requested, running, done --error error")
 end)
 
+case("an error beats a done, whichever session it is in", function()
+  for _, id in ipairs({ A, B }) do
+    local t = start()
+    for _, each in ipairs({ A, B }) do
+      t.status(each, "working")
+      t.turn_starts(each)
+    end
+    for _, each in ipairs({ A, B }) do
+      if each == id then
+        t.fire("TurnError", each, { message = SECRET })
+      else
+        t.turn_ends(each)
+      end
+      t.status(each, "idle")
+    end
+    expect(t.states(), "off, running, done --error error")
+  end
+end)
+
 case("two sessions that wait: the first one's words, then the other's", function()
   local t = start()
   t.status(A, "working")

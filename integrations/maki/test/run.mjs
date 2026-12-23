@@ -242,6 +242,14 @@ class Maki {
 		await this.until(() => new RegExp(` ${n} tasks? Ctrl`).test(this.screen()));
 	}
 
+	/** Has the model start a server in the background, with VERB of SHAPES, and waits for its task. */
+	async serve(verb = "server") {
+		this.say(`${verb} ${SERVE}`);
+		await this.turns("running", "done");
+		// Without it, two plain turns would look the same.
+		await this.tasks(1);
+	}
+
 	/**
 	 * Has the model make the call that ASK is for, and moves it to the
 	 * background, as you would, once maki shows SIGN. maki then counts TASKS.
@@ -441,8 +449,7 @@ const cases = [
 		args: ["--yolo"],
 		async play(maki) {
 			await maki.ready();
-			maki.say(`${verb} ${SERVE}`);
-			await maki.turns("running", "done");
+			await maki.serve(verb);
 			maki.say("hello");
 			await maki.turns("running", "done");
 		},
@@ -557,8 +564,7 @@ const cases = [
 		args: ["--yolo"],
 		async play(maki) {
 			await maki.ready();
-			maki.say(`server ${SERVE}`);
-			await maki.turns("running", "done");
+			await maki.serve();
 			maki.say("hold");
 			await maki.shows("holding");
 			await maki.turns("running");
@@ -575,8 +581,7 @@ const cases = [
 		args: ["--yolo"],
 		async play(maki) {
 			await maki.ready();
-			maki.say(`server ${SERVE}`);
-			await maki.turns("running", "done");
+			await maki.serve();
 			maki.say("hold");
 			await maki.shows("holding");
 			await maki.turns("running");
@@ -594,8 +599,7 @@ const cases = [
 		args: ["--yolo"],
 		async play(maki) {
 			await maki.ready();
-			maki.say(`server ${SERVE}`);
-			await maki.turns("running", "done");
+			await maki.serve();
 			maki.say("hold");
 			await maki.shows("holding");
 			await maki.turns("running");
@@ -611,8 +615,7 @@ const cases = [
 		args: ["--yolo"],
 		async play(maki) {
 			await maki.ready();
-			maki.say(`server ${SERVE}`);
-			await maki.turns("running", "done");
+			await maki.serve();
 			maki.say("hold");
 			await maki.shows("holding");
 			await maki.turns("running");
@@ -627,8 +630,7 @@ const cases = [
 		args: ["--yolo"],
 		async play(maki) {
 			await maki.ready();
-			maki.say(`server ${SERVE}`);
-			await maki.turns("running", "done");
+			await maki.serve();
 			await maki.move(`bash ${SERVE}`, { tasks: 2 });
 			await maki.turns("running");
 			await maki.stop("bash");
@@ -674,8 +676,7 @@ const cases = [
 		args: ["--yolo"],
 		async play(maki) {
 			await maki.ready();
-			maki.say(`server ${SERVE}`);
-			await maki.turns("running", "done");
+			await maki.serve();
 			maki.say("/compact");
 			await maki.turns("running", "done");
 		},

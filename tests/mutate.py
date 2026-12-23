@@ -556,6 +556,8 @@ MUTATIONS = [
      "  if busy then", "  if busy and not ended then", MAKI_UNIT),
     ("maki: an error beats a finish", "integrations/maki/plugin/pigeon.lua",
      'if s.ended and (ended == nil or ended == "") then', "if s.ended then", MAKI_UNIT),
+    ("maki: an error beats a finish that came first", "integrations/maki/plugin/pigeon.lua",
+     'if s.ended and (ended == nil or ended == "") then', "if s.ended and ended == nil then", MAKI_UNIT),
     ("maki: new work forgets how the turns before it ended", "integrations/maki/plugin/pigeon.lua",
      "  if now_active and not active then", "  if false then", MAKI_UNIT),
     ("maki: a new turn forgets how its session's last one ended", "integrations/maki/plugin/pigeon.lua",
