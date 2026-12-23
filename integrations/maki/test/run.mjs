@@ -244,7 +244,16 @@ class Maki {
 		this.key("C-p");
 		await this.shows("Ctrl+N");
 		this.key("C-n");
-		await this.until(() => !/Ctrl\+N|holding|read the result/.test(this.screen()));
+		await this.until(() => !/Ctrl\+N|holding|Cancelled|read the result|a reply/.test(this.screen()));
+	}
+
+	/** Stops the turn with Esc, once maki shows that it runs, and waits until its history says so. */
+	async stopTurn() {
+		// Two in one read are one Esc to maki.
+		this.key("Escape");
+		await this.shows("esc again to stop");
+		this.key("Escape");
+		await this.shows("Cancelled");
 	}
 
 	/** Stops the task that the model started with VERB, in /tasks. */
@@ -429,6 +438,40 @@ const cases = [
 			answer();
 			await maki.until(() => maki.screen().split("a reply").length > 2);
 			await maki.turns("running", "done");
+		},
+	},
+	{
+		name: "Esc in a turn beside a server: the turns of another session still end in done, or in their error",
+		args: ["--yolo"],
+		async play(maki) {
+			await maki.ready();
+			maki.say(`server ${SERVE}`);
+			await maki.turns("running", "done");
+			maki.say("hold");
+			await maki.shows("holding");
+			await maki.turns("running");
+			await maki.stopTurn();
+			await maki.newSession();
+			maki.say("hello");
+			await maki.turns("done");
+			maki.say("fail 400");
+			await maki.turns("running", "done (error)");
+		},
+	},
+	{
+		name: "a turn after an Esc beside a server: running until it ends",
+		args: ["--yolo"],
+		async play(maki) {
+			await maki.ready();
+			maki.say(`server ${SERVE}`);
+			await maki.turns("running", "done");
+			maki.say("hold");
+			await maki.shows("holding");
+			await maki.turns("running");
+			await maki.stopTurn();
+			maki.say("bash echo hi");
+			await maki.until(() => maki.screen().split(READ_IT).length > 2);
+			await maki.turns("done");
 		},
 	},
 	{

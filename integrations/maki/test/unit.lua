@@ -11,6 +11,8 @@ local PIGEON = "/opt/pigeon/bin/pigeon"
 local TMUX = { TMUX = "/tmp/x,1,0", TMUX_PANE = "%3" }
 -- What maki hands the plugin and no call may carry.
 local PROMPT, SECRET = "the words of a prompt", "the server's reply"
+-- What maki leaves in a session's history when you stop a turn with Esc.
+local MARKER = "[Cancelled by user]"
 -- What maki.json.decode makes of a string: plain Lua has no JSON of its own.
 local JSON = {
   ["[]"] = {},
@@ -25,8 +27,9 @@ local JSON = {
 --   broken  what maki.fn.jobstart does instead of starting a call
 local function start(opts)
   opts = opts or {}
-  local t = { calls = {}, log = {}, handlers = {} }
+  local t = { calls = {}, log = {}, handlers = {}, reads = {} }
   local tasks = {}
+  local histories, clock = {}, 0
 
   -- wait parks the running task until READY returns true.
   local function wait(ready)
@@ -73,6 +76,24 @@ local function start(opts)
           return nil, "not JSON"
         end
         return JSON[text]
+      end,
+    },
+    session = {
+      -- It parks the handler that asks, as maki's does.
+      messages = function(o)
+        wait(function()
+          return true
+        end)
+        t.reads[#t.reads + 1] = o.last
+        local all = histories[o.session]
+        if not all then
+          return nil, "session not found"
+        end
+        local newest = {}
+        for i = math.max(1, #all - o.last + 1), #all do
+          newest[#newest + 1] = all[i]
+        end
+        return newest
       end,
     },
     log = {
@@ -174,17 +195,60 @@ local function start(opts)
     t.fire("SessionStatusChanged", id, { status = status, attention = attention, title = PROMPT, focused = true })
   end
 
+  -- lands adds a message to a session's history, each a moment after the last.
+  function t.lands(id, message)
+    histories[id] = histories[id] or {}
+    clock = clock + 1
+    message.created_at = clock
+    table.insert(histories[id], message)
+  end
+
+  -- says is a message of yours, and hidden one of maki's own to the model,
+  -- which maki doesn't show.
+  function t.says(id, text)
+    t.lands(id, { role = "user", content = { { type = "text", text = text or PROMPT } } })
+  end
+
+  function t.hidden(id, text)
+    t.lands(id, { role = "user", display_text = "", content = { { type = "text", text = text } } })
+  end
+
+  function t.replies(id)
+    t.lands(id, { role = "assistant", content = { { type = "text", text = SECRET } } })
+  end
+
+  -- returned is what a tool call returned: a text, an image, or a receipt for
+  -- CALL, which moved to the background.
+  function t.returned(id, o)
+    t.lands(id, { role = "assistant", content = { { type = "tool_use" } } })
+    t.lands(id, {
+      role = "user",
+      content = { { type = "tool_result", content = SECRET }, o.image and { type = "image" } },
+      receipts = o.call and { "call_0", o.call },
+    })
+  end
+
+  -- Your message lands only after maki fired the event.
   function t.turn_starts(id)
     t.fire("TurnStart", id, { text = PROMPT })
+    t.says(id)
   end
 
   -- wakes is the start of a turn that a background task's result woke.
   function t.wakes(id)
     t.fire("TurnStart", id, { text = "" })
+    t.lands(id, { role = "user", kind = "observation", content = { { type = "text", text = SECRET } } })
   end
 
   function t.turn_ends(id, reason)
+    t.replies(id)
     t.fire("TurnEnd", id, { reason = reason or "finished", num_turns = 1 })
+  end
+
+  -- escapes is an Esc in a turn beside a background task: no event.
+  function t.escapes(id)
+    t.replies(id)
+    t.hidden(id, MARKER)
   end
 
   -- turn is a whole turn, in the order maki reports one.
@@ -203,6 +267,7 @@ local function start(opts)
   -- asked for it; otherwise the call was moved there.
   function t.background(id, call, tool, asked)
     t.tool_done(id, call, tool, { command = PROMPT, background = asked or nil })
+    t.returned(id, { call = call })
     t.task(id, call, tool, "working")
   end
 
@@ -389,6 +454,67 @@ case("a turn you start beside a background subagent: running until its result is
     t.status(A, "idle")
     expect(t.states(), "off, running, done")
   end
+end)
+
+case("Esc in a turn beside a task: the turns of another session show done, or their error", function()
+  local t = start()
+  t.status(A, "working")
+  t.turn_starts(A)
+  t.background(A, "call_1", "bash", true)
+  t.turn_ends(A)
+  t.turn_starts(A)
+  t.escapes(A)
+  expect(t.states(), "off, running, done, running")
+  t.turn(B)
+  expect(t.states(), "off, running, done, running, done")
+  t.turn_starts(B)
+  t.fire("TurnError", B, { message = SECRET })
+  expect(t.states(), "off, running, done, running, done, running, done --error error")
+  -- A turn that runs in the first session still counts.
+  t.turn_starts(A)
+  t.turn(B)
+  expect(t.states(), "off, running, done, running, done, running, done --error error, running")
+end)
+
+case("Esc in a turn beside a task, while another session's turn runs: that turn's end is done", function()
+  local t = start()
+  t.status(A, "working")
+  t.turn_starts(A)
+  t.background(A, "call_1", "bash", true)
+  t.turn_starts(B)
+  t.escapes(A)
+  t.turn_ends(B)
+  expect(t.states(), "off, running, done")
+end)
+
+case("a turn that starts after an Esc runs, though the history still ends in the Esc", function()
+  local t = start()
+  t.status(A, "working")
+  t.turn_starts(A)
+  t.background(A, "call_1", "bash", true)
+  t.escapes(A)
+  -- maki fires TurnStart before your message lands.
+  t.fire("TurnStart", A, { text = PROMPT })
+  t.status(B, "working")
+  t.status(B, "idle")
+  expect(t.states(), "off, running")
+  -- Another Esc, before the message did.
+  t.hidden(A, MARKER)
+  t.turn(B)
+  expect(t.states(), "off, running, done")
+end)
+
+case("neither your own message in the marker's words nor another that maki hides is an Esc", function()
+  local t = start()
+  t.status(A, "working")
+  t.turn_starts(A)
+  t.background(A, "call_1", "bash", true)
+  t.says(A, MARKER)
+  t.turn(B)
+  expect(t.states(), "off, running")
+  t.hidden(A, "go on")
+  t.turn(B)
+  expect(t.states(), "off, running")
 end)
 
 case("a background subagent: running until its result is in, even when the model asked for it", function()

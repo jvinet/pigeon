@@ -30,7 +30,8 @@
 -- - maki fires a turn's events as they come, but compares the status once per
 --   frame, and then the tasks. A whole turn can fit in a frame, and a status
 --   can name a task's work before the task is reported.
--- - Esc sends no TurnEnd, only idle, and not even that beside a task.
+-- - Esc sends no TurnEnd, only idle, and not even that beside a task. The
+--   history then ends in a marker of maki's.
 --
 -- Each change runs this checkout's bin/pigeon, one call at a time, in order. A
 -- plugin can't learn maki's pid, but maki starts each job itself, so the pid
@@ -38,8 +39,9 @@
 -- starts loads this package too and inherits TMUX_PANE, but it runs in a new
 -- session with no terminal, so Pigeon drops its events.
 --
--- The prompt, the output and the error's message are never read: the message
--- holds the server's reply.
+-- Of the history, the package reads only whether it ends in the marker of an
+-- Esc, and when that came. No call carries a word of it, nor of an error's
+-- message, which is the server's reply.
 --
 -- Install: `pigeon install maki` links integrations/maki into maki's package
 -- directory. This file keeps to what Lua 5.2 and Luau share, so
@@ -116,6 +118,7 @@ end
 --   working  maki counts it as working: a turn, a compaction or a task
 --   wait     what it waits on you for
 --   turn     a turn is running
+--   cut      when you stopped the turn before that one with Esc, if you did
 --   ended    how its last turn ended: "" when it finished, otherwise the
 --            error it stopped on
 --   tasks    its background tasks, by id: "subagent", "moved" for a call that
@@ -185,6 +188,16 @@ local function mark_servers(tasks, id, tool, input)
   end
 end
 
+-- cut returns when you stopped a turn in S with Esc, if its history ends there.
+local function cut(s)
+  local messages = maki.session.messages({ session = s.id, last = 1 })
+  local m = messages and messages[1]
+  -- maki shows nothing for a message of its own. You can type the same words.
+  if m and m.display_text == "" and m.content[1] and m.content[1].text == "[Cancelled by user]" then
+    return m.created_at
+  end
+end
+
 -- let_go stops the pane from waiting for the calls you moved to the background.
 local function let_go()
   for _, s in ipairs(sessions) do
@@ -225,6 +238,15 @@ local function show()
   if quitting then
     return
   end
+  for _, s in ipairs(sessions) do
+    -- An Esc beside a task sends nothing, so only the history can say that the
+    -- turn is over. Until your message lands there, it still ends in the last
+    -- turn's Esc.
+    if s.turn and next(s.tasks) then
+      local at = cut(s)
+      s.turn = at == nil or at == s.cut
+    end
+  end
   local args = pane_state()
   local now_active = args[1] == "running" or args[1] == "needs-input"
   if now_active and not active then
@@ -264,7 +286,7 @@ end
 
 on("TurnStart", function(data)
   local s = session(data.session_id)
-  s.turn, s.ended = true, nil
+  s.turn, s.ended, s.cut = true, nil, cut(s)
   -- The text is empty when a task's result started the turn.
   if (data.text or "") ~= "" then
     let_go()

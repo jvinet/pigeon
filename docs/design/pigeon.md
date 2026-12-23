@@ -325,7 +325,7 @@ for `]7501;state=` in the binary), and names each pane whose
 [maki](https://github.com/tontinton/maki) runs packages written in Lua, in the
 process of its TUI, and fires events to them. Pigeon's is `integrations/maki/`:
 `plugin.toml` says what it may do, and `plugin/pigeon.lua` is the code. Measured
-on maki 0.8.2 (V21 to V25), the release that `plugin.toml` asks for:
+on maki 0.8.2 (V21 to V26), the release that `plugin.toml` asks for:
 
 | maki event             | data                                         | What the package notes                                                       |
 | ---------------------- | -------------------------------------------- | ---------------------------------------------------------------------------- |
@@ -367,6 +367,13 @@ an Esc must not bring back a done that you have already seen.
   Claude Code needs no such rule, because `idle_prompt` clears its marker. A
   subagent, which maki reports with `plugin` `task`, always ends, so the pane
   waits for it whatever you say.
+- **Esc beside a background task** sends no event at all, and to the package that
+  turn would run on, and hide the end of every turn in maki's other sessions.
+  But maki ends the history with a marker of its own, so whenever the package
+  works out the state, it reads the last message of each session that has both a
+  turn and a task. `TurnStart` comes before your message lands, so a turn that
+  follows an Esc starts with the old marker still last. The package notes that
+  marker's time as a turn starts, and a marker counts only if it is another one.
 - **How a model writes the call.** `ToolDone` has the input as the model wrote
   it, before maki converts it. maki takes `"true"` for `true`, and in a batch a
   string of JSON for the list or for a call, one call with no list, parameters
@@ -406,11 +413,14 @@ an Esc must not bring back a done that you have already seen.
   after its file with symlinks resolved, so the name leads through the link to
   this checkout's `bin/pigeon`; `PIGEON_BIN` names another, for tests.
 - **What it reads.** Of a tool's input, whether it asks for the background,
-  never the command. Of the prompt, whether there is one. maki cuts the prompt,
-  the tool's input and a compaction's summary out of the events of a package
-  without the `session_read` permission, and warns on screen about each such
-  event the package listens for (`TurnStart`, `ToolDone`, `CompactionDone`), so
-  `plugin.toml` asks for it.
+  never the command. Of the prompt, whether there is one. Of the history, each
+  message's role, kind, time and receipts, what kinds of parts it has, and
+  whether it is maki's marker for an Esc. No call to Pigeon carries any of it.
+  maki cuts the prompt, the tool's input and a compaction's summary out of the
+  events of a package without the `session_read` permission, and warns on screen
+  about each such event the package listens for (`TurnStart`, `ToolDone`,
+  `CompactionDone`), and it gives such a package no history, so `plugin.toml`
+  asks for it.
 
 maki also reports its state to the terminal in OSC 7501, as hax does, and wraps
 it for tmux's passthrough. The package serves better than a tap on that report:
@@ -893,6 +903,7 @@ Each is measured before anything is built on it.
 | V23 | maki's events tell a background task that the agent waits on from one that may never end                                                | maki               | **Only with a record** (0.8.2, 2026-12-22). Status and task events are alike for both. Only the `ToolDone` before them says that the model asked for the background. See below                                                                                                                                                                                                                                                                                 |
 | V24 | A child `maki -p` can be told from the pane's own maki, and a hangman client that maki's bash tool runs has the pane's `TMUX_PANE` and descends from it | maki, hangman      | **Holds** (0.8.2, 2026-12-22). maki's bash tool passes `TMUX_PANE` on, and runs its commands with no terminal. A `maki -p` run from it was dropped (`does not own pane %0's terminal`), and `pigeon hook hangman wait`, run by a script there with the script's pid as `HANGMAN_PID`, held the pane until its `end`                                                                                                                                                       |
 | V25 | maki waits for the package's last call when it quits, and a call stays under 50 ms                                                      | maki               | **Holds at p95** (0.8.2, 2026-12-22). `SessionEnd` gives its handlers about 2 s, and maki exits once they return. See below for the times; one change of 100 took 64.5 ms                                                                                                                                                                                                                                                                                      |
+| V26 | maki's history tells an Esc beside a task, and what you say while a turn runs                                                           | maki               | **Holds, with a catch** (0.8.2, 2026-12-22). `maki.session.messages` ends in `[Cancelled by user]` after the Esc, and has your message or image after the receipt of a call you moved before it. But as the next turn's `TurnStart` came, the history still ended in the old marker. See below                                                                                                                                                                 |
 
 **V22 and V23, measured** on a private tmux server: maki 0.8.2 with a stub model
 behind its `llama-cpp` provider, and a package that logged each event. The
@@ -926,6 +937,25 @@ each, run and timed inside maki as the package makes them (`sh`, then
 maki waits for no call but the last, so these delay the tab, never the agent. A
 push outlives the call that started it, as in the other harnesses (V6): with a
 1 s settle delay, each arrived after its call had ended.
+
+**V26, measured** the same way as V22, with a package that wrote down each
+message of the history at `TurnStart`, `TurnEnd` and `CompactionDone`. These all
+have the role `user`:
+
+| Message                                | Its content   | What sets it apart                                        |
+| -------------------------------------- | ------------- | --------------------------------------------------------- |
+| What you type, before or during a turn | `text`        | Nothing                                                   |
+| An image you send with no text         | `image`       | Nothing                                                   |
+| What a tool returned                   | `tool_result` | `receipts` names each call that moved to the background   |
+| A background task's result             | `text`        | `kind` is `observation`                                   |
+| maki's marker for an Esc               | `text`        | `display_text` is empty, as in all that maki doesn't show |
+| The question that a compaction answers | `text`        | The summary after it has `compaction`                     |
+
+Reading the last message of a history with 4,096 messages of 4,000 characters
+took 0.014 ms of CPU time at the median of 20 reads (at most 0.06 ms), the last
+512 took 2.9 ms, and all of it 28 ms. The package reads the last message at each
+event of a session with a turn and a task, and goes further back only at a
+turn's end beside a call you moved.
 
 **V18, measured** end to end, with a kingpin build that has the `notify`
 setting and the fake claude and gh of kingpin's own test suite, each run from an
@@ -1083,11 +1113,16 @@ an agent in another terminal.
   other ways to write one, and the pane then waited for that server. The test
   gives each its own maki: with all of them in one session, a `running` that
   stayed looked like the start of the next turn, and hid two broken rules.
+- **One Esc beside a server hid every done in maki's other sessions.** The
+  second cut noted that this Esc sends no event, and took it for a pane that
+  stays on running a little long. But the turn never ended for the package, so
+  while the server ran, no turn in another session showed done, or its error.
+  The history has the Esc, so the package now reads it there.
 - **`/compact` after an Esc beside a task can't clear the pane.** The Esc sends
-  no event, so to the package its turn still runs, and a compaction can happen
-  inside a turn. By maki's source, `AutoCompacting` comes before one that maki
-  starts there, but not before one that a plugin asks for, so it can't tell the
-  two apart.
+  no event, and the compaction replaces the history that ended in its marker. So
+  to the package its turn still runs, and a compaction can happen inside a turn.
+  By maki's source, `AutoCompacting` comes before one that maki starts there,
+  but not before one that a plugin asks for, so it can't tell the two apart.
 - **A subagent is no server.** Once a turn you start stopped the wait for every
   task, a question you asked beside a subagent ended in a done while the
   subagent still worked, and in a second one after its result.
