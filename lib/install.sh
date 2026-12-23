@@ -361,8 +361,14 @@ pigeon_opencode_wiring() {
 # maki: a package placed by hand, in a group of its own (pack/pigeon) in maki's
 # data directory. maki grants it what its plugin.toml asks for, and loads it at
 # each start.
+PIGEON_MAKI_START=maki/site/pack/pigeon/start
+
+pigeon_maki_data() {
+	printf '%s\n' "${XDG_DATA_HOME:-$HOME/.local/share}"
+}
+
 pigeon_maki_link() {
-	printf '%s/maki/site/pack/pigeon/start/pigeon\n' "${XDG_DATA_HOME:-$HOME/.local/share}"
+	printf '%s/%s/pigeon\n' "$(pigeon_maki_data)" "$PIGEON_MAKI_START"
 }
 
 pigeon_install_maki() {
@@ -371,11 +377,10 @@ pigeon_install_maki() {
 }
 
 pigeon_uninstall_maki() {
-	local link
-	link=$(pigeon_maki_link)
-	pigeon_link_uninstall maki "$link" || return 1
-	# The group was install's, and goes too, unless something else is in it.
-	rmdir "${link%/*}" "${link%/*/*}" 2>/dev/null
+	pigeon_link_uninstall maki "$(pigeon_maki_link)" || return 1
+	# The directories were install's, or are empty all the same: each goes, up
+	# to the first with something else in it.
+	(cd "$(pigeon_maki_data)" && rmdir -p "$PIGEON_MAKI_START") 2>/dev/null
 	return 0
 }
 

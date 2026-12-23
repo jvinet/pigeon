@@ -65,6 +65,15 @@ teardown() {
 	[[ $output == *"nothing to remove"* ]]
 }
 
+@test "uninstall leaves nothing in a data directory that had no maki" {
+	mkdir -p "$XDG_DATA_HOME"
+	"$PIGEON" install maki
+	run "$PIGEON" uninstall maki
+	[ "$status" -eq 0 ]
+	[ -d "$XDG_DATA_HOME" ]
+	[ -z "$(ls -A "$XDG_DATA_HOME")" ]
+}
+
 @test "uninstall keeps what else is in the link's directories" {
 	"$PIGEON" install maki
 	mkdir -p "$PACK/pigeon/start/theirs"

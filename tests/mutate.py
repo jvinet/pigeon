@@ -640,7 +640,11 @@ MUTATIONS = [
     ("maki: its data is in ~/.local/share by default", "lib/install.sh",
      '"${XDG_DATA_HOME:-$HOME/.local/share}"', '"${XDG_DATA_HOME:-$HOME}"', "no XDG_DATA_HOME"),
     ("maki: uninstall removes the directories install made", "lib/install.sh",
-     '\trmdir "${link%/*}" "${link%/*/*}" 2>/dev/null\n', "", "directories install made"),
+     '\t(cd "$(pigeon_maki_data)" && rmdir -p "$PIGEON_MAKI_START") 2>/dev/null\n', "", "directories install made"),
+    ("maki: uninstall removes every directory left empty", "lib/install.sh",
+     '(cd "$(pigeon_maki_data)" && rmdir -p "$PIGEON_MAKI_START") 2>/dev/null',
+     'rmdir "$(pigeon_maki_data)/$PIGEON_MAKI_START" "$(pigeon_maki_data)/${PIGEON_MAKI_START%/*}" 2>/dev/null',
+     "that had no maki"),
     ("maki: no test reads your real packages", "tests/helpers.bash",
      "\texport XDG_DATA_HOME=$BATS_TEST_TMPDIR/data\n", "", "never reads your real"),
     # hax: the tap (pigeon hook hax)
