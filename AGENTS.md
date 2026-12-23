@@ -274,7 +274,8 @@ docs/design/pigeon.md            the design, the premises measured, decisions ma
   the test. Both ends of the stub sleep's FIFO open it read-write, which never
   blocks, and each waits for a marker the other leaves.
 - `make test-bash32` runs the suites under bash 3.2.57 and Alpine's tmux 3.5a,
-  the oldest tmux they have passed on.
+  the oldest tmux they have passed on. The image names its Alpine release,
+  because `bash:3.2` moves to each new one: by 2026-12-22 it had tmux 3.8a.
 - The Pi extension's tests are Node, after hangman's: `unit.mjs` runs the
   extension against a fake Pi API (Node runs the `.ts` directly), and `run.mjs`
   runs a real Pi in RPC mode with the faux model in `faux.ts` and a stub

@@ -7,7 +7,9 @@ SHELL_FILES = $(wildcard bin/pigeon pigeon.tmux) \
 
 # Extra flags for bats, e.g. BATS_FLAGS='--filter precedence' or '--verbose-run'.
 BATS_FLAGS ?=
-BASH32_IMAGE := bash:3.2
+# Alpine 3.22 has tmux 3.5a, the oldest the suites pass on; bash:3.2 alone moves
+# to each new Alpine, and its tmux with it.
+BASH32_IMAGE := bash:3.2-alpine3.22
 
 .DEFAULT_GOAL := help
 
