@@ -650,7 +650,7 @@ pass it.
   reaching EOF while the delivery waits. The config parser: comments, quotes,
   CRLF, unknown keys and bad values, and that the file never runs. AFK: each
   rule, with a stub `date` for the idle one.
-- `make mutate` breaks each of 283 rules once, and each turns its tests red.
+- `make mutate` breaks each of 297 rules once, and each turns its tests red.
 - hangman, end to end (2026-11-26): a real Claude Code 2.1.332 session (Haiku)
   in a private tmux server ran `hangman run`, from a hangman build with the
   `notify` setting, against a fake broker, with a 5 s Bash timeout and pushes
