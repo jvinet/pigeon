@@ -86,10 +86,14 @@ teardown() {
 }
 
 @test "status says whether OpenCode loads this checkout's plugin" {
+	# With all else in order, the exit status is the link's.
+	load_pigeon_tmux
 	run "$PIGEON" status
+	[ "$status" -eq 0 ]
 	[[ $output == *"opencode not installed ($LINK)"* ]]
 	"$PIGEON" install opencode
 	run "$PIGEON" status
+	[ "$status" -eq 0 ]
 	[[ $output == *"opencode installed as $LINK, from this checkout"* ]]
 	ln -sfn /stale/pigeon/integrations/opencode "$LINK"
 	run "$PIGEON" status

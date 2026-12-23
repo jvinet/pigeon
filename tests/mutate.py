@@ -527,6 +527,10 @@ MUTATIONS = [
     ("link: status sees another checkout's link", "lib/install.sh",
      '\tif [ "${have%/}" != "$(pigeon_checkout)/integrations/$name" ]; then', "\tif false; then",
      "OpenCode loads this checkout|maki loads this checkout"),
+    ("opencode: a link that needs fixing fails the status", "lib/status.sh",
+     "\tpigeon_opencode_wiring || ok=1\n", "\tpigeon_opencode_wiring || :\n", "OpenCode loads this checkout"),
+    ("maki: a link that needs fixing fails the status", "lib/status.sh",
+     "\tpigeon_maki_wiring || ok=1\n", "\tpigeon_maki_wiring || :\n", "maki loads this checkout"),
     # maki: the package, checked by its unit test; install
     ("maki: the load clears what the last agent left", "integrations/maki/plugin/pigeon.lua",
      "  end\nend)\n\nshow()\n", "  end\nend)\n", MAKI_UNIT),

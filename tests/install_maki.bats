@@ -88,10 +88,14 @@ teardown() {
 }
 
 @test "status says whether maki loads this checkout's package" {
+	# With all else in order, the exit status is the link's.
+	load_pigeon_tmux
 	run "$PIGEON" status
+	[ "$status" -eq 0 ]
 	[[ $output == *"maki     not installed ($LINK)"* ]]
 	"$PIGEON" install maki
 	run "$PIGEON" status
+	[ "$status" -eq 0 ]
 	[[ $output == *"maki     installed as $LINK, from this checkout"* ]]
 	ln -sfn /stale/pigeon/integrations/maki "$LINK"
 	run "$PIGEON" status
