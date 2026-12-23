@@ -653,7 +653,7 @@ pass it.
   reaching EOF while the delivery waits. The config parser: comments, quotes,
   CRLF, unknown keys and bad values, and that the file never runs. AFK: each
   rule, with a stub `date` for the idle one.
-- `make mutate` breaks each of 317 rules once, and each turns its tests red.
+- `make mutate` breaks each of 326 rules once, and each turns its tests red.
 - hangman, end to end (2026-11-26): a real Claude Code 2.1.332 session (Haiku)
   in a private tmux server ran `hangman run`, from a hangman build with the
   `notify` setting, against a fake broker, with a 5 s Bash timeout and pushes
@@ -720,23 +720,24 @@ pass it.
   `question: Color`; a finished run turned it red; Esc turned it off; quitting
   cleared it. A second TUI on the same server colored only its own pane. A
   needs-input answered within the settle delay sent no push.
-- maki (`make test-maki`): 48 unit tests of the package in plain Lua, against a
+- maki (`make test-maki`): 56 unit tests of the package in plain Lua, against a
   fake maki that fires events in the order the real one does: each way a turn
   ends, prompts, several sessions, `/compact`, background calls, stopping them,
   servers and batches of them in each shape that maki takes, call order, a call
   that hangs or fails, quitting, outside tmux, and that no call carries the
-  prompt or the server's words. Then 28 cases in a real maki 0.8.2, in panes of
+  prompt or the server's words. Then 33 cases in a real maki 0.8.2, in panes of
   a private tmux server, with a stub model and this checkout's `bin/pigeon`,
   each comparing every change of the pane's state: a turn, a prompt on the
   command line, a permission prompt, Esc and a refused request, a server alone,
   in a batch and in six more shapes, a call moved to the background with
   Ctrl+B, turns beside a moved server in the same session and in another, a
-  message typed while a turn runs, an image sent with no text, a turn beside a
-  subagent, Esc beside a server and then a turn in the same session or in
-  another, a moved call and a hangman request's task stopped in `/tasks`,
-  `/compact`, alone and beside a server, two sessions, a `maki -p` the agent
-  runs, and `/reload`, with Pigeon installed and uninstalled. Run 100 times, 20
-  at once, every case passed.
+  message typed while a turn runs, an image sent with no text, also after a
+  `/compact`, a turn beside a subagent and beside one or two moved there with
+  Ctrl+B, Esc beside a server and then a turn in the same session or in another,
+  a rewind or `/compact`, a moved call and a hangman request's task stopped in
+  `/tasks`, `/compact`, alone and beside a server, two sessions, a `maki -p` the
+  agent runs, and `/reload`, with Pigeon installed and uninstalled. Run 100
+  times, 20 at once, every case passed.
 - maki by hand (2026-12-22), the same way: a question; a plan, from `Plan ready`
   to its approval; Ctrl+C while running, done and at a prompt; `/exit`; a
   package installed into a running maki, which `/reload` loaded. A maki killed

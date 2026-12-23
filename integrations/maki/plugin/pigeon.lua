@@ -15,7 +15,7 @@
 --   SessionEnd                         off, as maki quits or reloads; for a
 --                                      session you close, what the others show
 --
--- Measured on maki 0.8.2 (docs/design/pigeon.md, V21 to V25):
+-- Measured on maki 0.8.2 (docs/design/pigeon.md, V21 to V26):
 --
 -- - One maki can have several sessions open. The pane shows the most urgent:
 --   needs-input, then running, then an error, then done.
