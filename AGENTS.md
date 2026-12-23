@@ -69,7 +69,7 @@ tests/fixtures/claude/           hook payloads recorded from Claude Code 2.1.332
 tests/fixtures/pi/settings.json  a Pi settings.json, for the install tests
 tests/fixtures/hax/fake-hax.sh   hax as the tests see it: type a state into it and it prints the report
 tests/mutate.py                  the mutation check behind make mutate
-Makefile                         test, lint, test-bash32, mutate, check
+Makefile                         test, lint, test-bash32, test-pi, test-opencode, test-maki, mutate, check
 docs/design/pigeon.md            the design, the premises measured, decisions made while building
 ```
 

@@ -635,6 +635,8 @@ MUTATIONS = [
      "local function show()\n  if quitting then", "local function show()\n  if false then", MAKI_UNIT),
     ("maki: a headless run's end clears the pane", "integrations/maki/plugin/pigeon.lua",
      ' or data.reason == "completed"', "", MAKI_UNIT),
+    ("maki: the package asks for the maki it was measured on", "integrations/maki/plugin.toml",
+     'min_maki_version = "0.8.2"\n', "", MAKI_UNIT),
     ("maki: the package asks for the events whole", "integrations/maki/plugin.toml",
      "session_read = true\n", "", MAKI_UNIT),
     ("maki: its data is in ~/.local/share by default", "lib/install.sh",

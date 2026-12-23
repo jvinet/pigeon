@@ -697,17 +697,20 @@ case("bin/pigeon is this checkout's, from the chunk's name; PIGEON_BIN names ano
   expect(bin({ env = { TMUX = "x", TMUX_PANE = "%3", PIGEON_BIN = "/stub" } }), "/stub")
 end)
 
-case("plugin.toml asks for the permissions the plugin uses, and no more", function()
-  local granted, section = {}, nil
+case("plugin.toml asks for the maki it was measured on, the permissions the plugin uses, and no more", function()
+  local asked, section = {}, ""
   for line in io.lines(dir .. "/plugin.toml") do
     section = line:match("^%[(.*)%]$") or section
     local key, value = line:match("^([%w_]+) = (.+)$")
-    if key and section == "permissions" then
-      granted[#granted + 1] = key .. "=" .. value
+    if key then
+      asked[#asked + 1] = section .. "." .. key .. "=" .. value
     end
   end
-  table.sort(granted)
-  expect(table.concat(granted, " "), "env=true run=true session_read=true")
+  table.sort(asked)
+  expect(
+    table.concat(asked, " "),
+    '.min_maki_version="0.8.2" permissions.env=true permissions.run=true permissions.session_read=true'
+  )
 end)
 
 local failed = 0

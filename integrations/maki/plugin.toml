@@ -9,7 +9,8 @@ min_maki_version = "0.8.2"
 run = true
 # Reads TMUX, TMUX_PANE and PIGEON_BIN.
 env = true
-# Without it, maki warns on screen that TurnStart and ToolDone arrive cut.
-# Pigeon reads one thing it guards: which commands the model asked to run in
-# the background.
+# Without it, maki cuts TurnStart, ToolDone and CompactionDone, and warns on
+# screen about each. Pigeon reads two things it guards: whether a turn has a
+# text, so that you started it, and which commands the model asked to run in the
+# background.
 session_read = true

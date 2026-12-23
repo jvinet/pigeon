@@ -401,9 +401,11 @@ an Esc must not bring back a done that you have already seen.
   after its file with symlinks resolved, so the name leads through the link to
   this checkout's `bin/pigeon`; `PIGEON_BIN` names another, for tests.
 - **What it reads.** Of a tool's input, whether it asks for the background,
-  never the command. maki cuts the prompt and the tool's input out of the events
-  of a package without the `session_read` permission, and warns on screen about
-  each such event the package listens for, so `plugin.toml` asks for it.
+  never the command. Of the prompt, whether there is one. maki cuts the prompt,
+  the tool's input and a compaction's summary out of the events of a package
+  without the `session_read` permission, and warns on screen about each such
+  event the package listens for (`TurnStart`, `ToolDone`, `CompactionDone`), so
+  `plugin.toml` asks for it.
 
 maki also reports its state to the terminal in OSC 7501, as hax does, and wraps
 it for tmux's passthrough. The package serves better than a tap on that report:
@@ -1076,6 +1078,11 @@ an agent in another terminal.
   other ways to write one, and the pane then waited for that server. The test
   gives each its own maki: with all of them in one session, a `running` that
   stayed looked like the start of the next turn, and hid two broken rules.
+- **`/compact` after an Esc beside a task can't clear the pane.** The Esc sends
+  no event, so to the package its turn still runs, and a compaction can happen
+  inside a turn. By maki's source, `AutoCompacting` comes before one that maki
+  starts there, but not before one that a plugin asks for, so it can't tell the
+  two apart.
 - **A batch's calls are tasks too.** The first cut marked only the batch as a
   server. maki also reported the call that still ran in it, `ID/2`, so the pane
   stayed running.
