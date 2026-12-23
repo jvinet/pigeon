@@ -23,10 +23,12 @@
 --   the turn ended. A subagent ends, and then wakes the agent, so the pane
 --   stays running. A command the model itself started in the background may be
 --   a server that never ends, so it holds back no done. A call you moved there
---   (Ctrl+B) mostly ends, but may be a server too, so once you start a turn, in
---   any session, it holds back no done either.
+--   (Ctrl+B) mostly ends, but may be a server too, so once you say something
+--   more, in any session, it holds back no done either.
 -- - A task that you stop wakes no turn, and with another one left, no idle
 --   comes either.
+-- - No event says that you wrote to a turn while it ran, or started one with
+--   only an image. The session's history has both.
 -- - maki fires a turn's events as they come, but compares the status once per
 --   frame, and then the tasks. A whole turn can fit in a frame, and a status
 --   can name a task's work before the task is reported.
@@ -39,9 +41,9 @@
 -- starts loads this package too and inherits TMUX_PANE, but it runs in a new
 -- session with no terminal, so Pigeon drops its events.
 --
--- Of the history, the package reads only whether it ends in the marker of an
--- Esc, and when that came. No call carries a word of it, nor of an error's
--- message, which is the server's reply.
+-- Of the history, the package reads who each message is from, what kinds of
+-- parts it has, when it came, and whether it is the marker of an Esc. No call
+-- carries a word of it, nor of an error's message, which is the server's reply.
 --
 -- Install: `pigeon install maki` links integrations/maki into maki's package
 -- directory. This file keeps to what Lua 5.2 and Luau share, so
@@ -188,6 +190,24 @@ local function mark_servers(tasks, id, tool, input)
   end
 end
 
+-- newest returns the newest message in S's history that MATCHES, or nil. It
+-- reads from the end, and more each time, because a history can be long.
+local function newest(s, matches)
+  local last = 8
+  while true do
+    local messages = maki.session.messages({ session = s.id, last = last }) or {}
+    for i = #messages, 1, -1 do
+      if matches(messages[i]) then
+        return messages[i]
+      end
+    end
+    if #messages < last then
+      return nil
+    end
+    last = last * 8
+  end
+end
+
 -- cut returns when you stopped a turn in S with Esc, if its history ends there.
 local function cut(s)
   local messages = maki.session.messages({ session = s.id, last = 1 })
@@ -198,14 +218,58 @@ local function cut(s)
   end
 end
 
+-- yours: you wrote M, or sent it as an image. What a tool or a task returned,
+-- perhaps with an image, and what maki tells the model have your role too.
+local function yours(m)
+  if m.role ~= "user" or (m.kind or "turn") ~= "turn" or m.display_text == "" then
+    return false
+  end
+  for _, part in ipairs(m.content) do
+    if part.type == "tool_result" then
+      return false
+    end
+  end
+  return true
+end
+
 -- let_go stops the pane from waiting for the calls you moved to the background.
-local function let_go()
+-- BEFORE is a time: a call you moved after it is still waited for.
+local function let_go(before)
   for _, s in ipairs(sessions) do
     for id, kind in pairs(s.tasks) do
       if kind == "moved" then
-        s.tasks[id] = "server"
+        -- A batch's receipt stands for each call still running in it.
+        local call = id:match("^(.*)/%d+$") or id
+        local receipt = before and newest(s, function(m)
+          for _, moved in ipairs(m.receipts or {}) do
+            if moved == call then
+              return true
+            end
+          end
+        end)
+        if not before or receipt and receipt.created_at <= before then
+          s.tasks[id] = "server"
+        end
       end
     end
+  end
+end
+
+-- hear lets go of the calls you moved before you last said something in S,
+-- whose turn has ended.
+local function hear(s)
+  local waits = false
+  for _, other in ipairs(sessions) do
+    for _, kind in pairs(other.tasks) do
+      waits = waits or kind == "moved"
+    end
+  end
+  -- A compaction's summary is no message of yours, though it has your role.
+  local said = waits and newest(s, function(m)
+    return m.compaction or yours(m)
+  end)
+  if said and not said.compaction then
+    let_go(said.created_at)
   end
 end
 
@@ -287,7 +351,7 @@ end
 on("TurnStart", function(data)
   local s = session(data.session_id)
   s.turn, s.ended, s.cut = true, nil, cut(s)
-  -- The text is empty when a task's result started the turn.
+  -- The text is empty when a task's result started the turn, or an image did.
   if (data.text or "") ~= "" then
     let_go()
   end
@@ -303,12 +367,14 @@ on("TurnEnd", function(data)
     -- max_tokens, max_turns, max_budget
     s.ended = data.reason
   end
+  hear(s)
   show()
 end)
 
 on("TurnError", function(data)
   local s = session(data.session_id)
   s.turn, s.ended = false, "error"
+  hear(s)
   show()
 end)
 

@@ -12,5 +12,6 @@ env = true
 # Without it, maki cuts TurnStart, ToolDone and CompactionDone, and warns on
 # screen about each. Pigeon reads three things it guards: whether a turn has a
 # text, so that you started it; which commands the model asked to run in the
-# background; and whether the session's history ends in an Esc.
+# background; and, in the session's history, whether you pressed Esc and when
+# you last said something.
 session_read = true

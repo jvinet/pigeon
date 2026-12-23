@@ -75,6 +75,8 @@ const model = http.createServer((req, res) => {
 		await paused;
 		const json = (o) => res.setHeader("content-type", "application/json").end(JSON.stringify(o));
 		if (req.url.startsWith("/v1/models")) return json({ object: "list", data: [{ id: "stub", object: "model" }] });
+		// maki attaches an image only for a model that takes one.
+		if (req.url.startsWith("/props")) return json({ n_ctx: 128_000, modalities: { vision: true } });
 		if (!req.url.startsWith("/v1/chat/completions")) return res.writeHead(404).end("{}");
 		const { messages } = JSON.parse(body);
 		const text = (c) => (typeof c === "string" ? c : (c ?? []).map((p) => p.text ?? "").join("\n"));
@@ -224,8 +226,12 @@ class Maki {
 		await this.shows("[BUILD]");
 	}
 
-	/** Has the model run CMD, and moves the call to the background, as you would: the task is then maki's NTH. */
-	async move(cmd, nth = 1) {
+	/**
+	 * Has the model run CMD, and moves the call to the background, as you
+	 * would: the task is then maki's NTH. TYPING is a message you send before
+	 * the turn goes on.
+	 */
+	async move(cmd, { nth = 1, typing } = {}) {
 		const replies = () => this.screen().split(READ_IT).length;
 		const before = replies();
 		this.say(`bash ${cmd}`);
@@ -235,6 +241,10 @@ class Maki {
 		const resume = pause();
 		this.key("C-b");
 		await this.until(() => new RegExp(` ${nth} tasks? Ctrl`).test(this.screen()));
+		if (typing) {
+			this.say(typing);
+			await this.shows("╭ Queue");
+		}
 		resume();
 		await this.until(() => replies() > before);
 	}
@@ -254,6 +264,16 @@ class Maki {
 		await this.shows("esc again to stop");
 		this.key("Escape");
 		await this.shows("Cancelled");
+	}
+
+	/** Attaches an image to the input, by pasting the path of its file. */
+	async attach(file) {
+		await this.until(() => {
+			const screen = this.screen();
+			if (/\d images?/.test(screen)) return true;
+			// maki may not have asked yet whether the model takes one.
+			if (!screen.includes("Reading ")) tmux("set-buffer", file, ";", "paste-buffer", "-p", "-t", this.pane);
+		});
 	}
 
 	/** Stops the task that the model started with VERB, in /tasks. */
@@ -312,6 +332,12 @@ HANGMAN_PID=$! HANGMAN_REQUEST_CODE=E2EX '${repo}/bin/pigeon' hook hangman wait
 wait
 ${SERVE}
 `,
+);
+// The smallest PNG there is: one clear pixel.
+const IMAGE = path.join(work, "pixel.png");
+fs.writeFileSync(
+	IMAGE,
+	Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64"),
 );
 const runs = (pid) => {
 	try {
@@ -424,6 +450,28 @@ const cases = [
 		},
 	},
 	{
+		name: "a message you type in the turn that you move a server in: done, once maki has answered it",
+		args: ["--yolo"],
+		async play(maki) {
+			await maki.ready();
+			await maki.move(SERVE, { typing: "hello" });
+			await maki.shows("a reply");
+			await maki.turns("running", "done");
+		},
+	},
+	{
+		name: "an image you send with no text, beside a server you moved: done",
+		args: ["--yolo"],
+		async play(maki) {
+			await maki.ready();
+			await maki.move(SERVE);
+			await maki.turns("running");
+			await maki.attach(IMAGE);
+			maki.key("Enter");
+			await maki.turns("done");
+		},
+	},
+	{
 		name: "a turn you start beside a background subagent: running until maki has read the subagent's answer",
 		args: ["--yolo"],
 		async play(maki) {
@@ -481,7 +529,7 @@ const cases = [
 			await maki.ready();
 			maki.say(`server ${SERVE}`);
 			await maki.turns("running", "done");
-			await maki.move(SERVE, 2);
+			await maki.move(SERVE, { nth: 2 });
 			await maki.turns("running");
 			await maki.stop("bash");
 			await maki.turns("done");

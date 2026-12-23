@@ -329,7 +329,7 @@ on maki 0.8.2 (V21 to V26), the release that `plugin.toml` asks for:
 
 | maki event             | data                                         | What the package notes                                                       |
 | ---------------------- | -------------------------------------------- | ---------------------------------------------------------------------------- |
-| `TurnStart`            | `text`, empty when a task's result woke it   | A turn runs, and whether you started it                                      |
+| `TurnStart`            | `text`, empty for an image or a task result  | A turn runs, and whether you started it with a text                          |
 | `TurnEnd`              | `reason`                                     | It ended: `finished`, or on `max_tokens`, `max_turns` or `max_budget`        |
 | `TurnError`            | (`message` holds the server's reply; unread) | It ended on `error`                                                          |
 | `SessionStatusChanged` | `status`, and `attention` for `needs_input`  | maki counts the session as working, waiting on you, or idle                  |
@@ -362,11 +362,20 @@ an Esc must not bring back a done that you have already seen.
   a batch as one task and each call still running in it as another, `ID/N`, so
   the package reads the calls of a batch too.
 - **A call you moved may be a server too**, and nothing tells it from a build.
-  So the pane waits for it only until you start another turn, in any session:
+  So the pane waits for it only until you say something more, in any session:
   from then on it holds back no done, as a command the model started doesn't.
   Claude Code needs no such rule, because `idle_prompt` clears its marker. A
   subagent, which maki reports with `plugin` `task`, always ends, so the pane
   waits for it whatever you say.
+- **What you say has no event of its own.** `TurnStart` has the text of a turn
+  you start, so the calls that run then are let go at once. But maki answers a
+  message you type while a turn runs in the same turn, with no new `TurnStart`,
+  and a turn you start with only an image has no text, like one that a task's
+  result woke. So at each turn's end, if the pane still waits for a call you
+  moved, the package looks in the session's history (V26) for your last message,
+  and lets go of each call whose receipt is no newer. A message is yours if it
+  has the role `user` and is no tool's result, no observation (a task's result),
+  nothing that maki hides (a nudge), and not part of a compaction's summary.
 - **Esc beside a background task** sends no event at all, and to the package that
   turn would run on, and hide the end of every turn in maki's other sessions.
   But maki ends the history with a marker of its own, so whenever the package
@@ -1123,6 +1132,10 @@ an agent in another terminal.
   to the package its turn still runs, and a compaction can happen inside a turn.
   By maki's source, `AutoCompacting` comes before one that maki starts there,
   but not before one that a plugin asks for, so it can't tell the two apart.
+- **The history's `user` messages are mostly not yours.** A search that takes
+  any with a text or an image lets go of a build you have just moved. By maki's
+  source, a tool's result carries its images in a message with that role, and
+  maki's nudges to the model have it too. `test/unit.lua` pins each kind.
 - **A subagent is no server.** Once a turn you start stopped the wait for every
   task, a question you asked beside a subagent ended in a done while the
   subagent still worked, and in a second one after its result.

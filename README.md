@@ -375,12 +375,12 @@ asks to run a program, to read the environment, and to read the session.
 - **Background work.** A subagent ends, and then wakes the agent, so the pane
   stays running until the agent has read the result, whatever you ask meanwhile.
   A call you moved to the background (Ctrl+B) mostly ends too, but it may also
-  be a server. So the pane waits for it only until you start another turn, in
-  any of maki's sessions: that turn ends in done, even if that call still runs.
-  A command the model itself started in the background may be a server that never
-  ends, so even the turn that started it ends in done. If such a command or call
-  does end, maki wakes the agent for one more turn, which ends in a done of its
-  own.
+  be a server. So the pane waits for it only until you say something more, in
+  any of maki's sessions: the turn that answers you ends in done, even if that
+  call still runs. A command the model itself started in the background may be a
+  server that never ends, so even the turn that started it ends in done. If such
+  a command or call does end, maki wakes the agent for one more turn, which ends
+  in a done of its own.
 - **Esc while a background task runs** fires no event, so the pane stays running
   until your next turn ends, in any session, or the task does. If you run
   `/compact` in that session first, Pigeon can no longer tell that you pressed

@@ -234,6 +234,12 @@ local function start(opts)
     t.says(id)
   end
 
+  -- image_starts is the start of a turn that you sent as an image, with no text.
+  function t.image_starts(id)
+    t.fire("TurnStart", id, { text = "" })
+    t.lands(id, { role = "user", content = { { type = "image" } } })
+  end
+
   -- wakes is the start of a turn that a background task's result woke.
   function t.wakes(id)
     t.fire("TurnStart", id, { text = "" })
@@ -456,6 +462,119 @@ case("a turn you start beside a background subagent: running until its result is
   end
 end)
 
+case("a message you type while the turn that you move a call in runs: done, once maki has answered it", function()
+  for name, on_end in pairs({
+    done = function(t)
+      t.turn_ends(A)
+    end,
+    ["done --error error"] = function(t)
+      t.fire("TurnError", A, { message = SECRET })
+    end,
+  }) do
+    local t = start()
+    t.status(A, "working")
+    t.turn_starts(A)
+    t.background(A, "call_1", "bash", false)
+    t.says(A)
+    on_end(t)
+    expect(t.states(), "off, running, " .. name)
+  end
+end)
+
+case("a turn you start with only an image: done beside each call you moved before it, in any session", function()
+  for _, id in ipairs({ A, B }) do
+    local t = start()
+    t.status(A, "working")
+    t.turn_starts(A)
+    t.background(A, "call_1", "bash", false)
+    t.turn_ends(A)
+    t.image_starts(id)
+    expect(t.states(), "off, running")
+    t.turn_ends(id)
+    expect(t.states(), "off, running, done")
+  end
+end)
+
+case("a batch you moved before your last message: done, though maki lists its calls as well", function()
+  local t = start()
+  t.status(A, "working")
+  t.turn_starts(A)
+  t.tool_done(A, "call_1", "batch", { tool_calls = { { tool = "bash" }, { tool = "bash" } } })
+  t.returned(A, { call = "call_1" })
+  t.task(A, "call_1", "batch", "working")
+  t.task(A, "call_1/2", "bash", "working")
+  t.says(A)
+  t.turn_ends(A)
+  expect(t.states(), "off, running, done")
+end)
+
+case("a call you moved after your last message, or none of yours: running", function()
+  local after = {
+    ["nothing"] = function() end,
+    ["what a tool returned"] = function(t)
+      t.returned(A, {})
+    end,
+    ["an image that a tool returned"] = function(t)
+      t.returned(A, { image = true })
+    end,
+    ["a nudge from maki"] = function(t)
+      t.hidden(A, "go on")
+    end,
+    ["another task's result"] = function(t)
+      t.lands(A, { role = "user", kind = "observation", content = { { type = "text", text = SECRET } } })
+    end,
+    ["a summary, after a compaction"] = function(t)
+      t.says(A)
+      t.lands(A, { role = "assistant", compaction = { len = 2 }, content = { { type = "text", text = SECRET } } })
+    end,
+  }
+  for name, land in pairs(after) do
+    local t = start()
+    t.status(A, "working")
+    t.turn_starts(A)
+    t.says(A)
+    t.background(A, "call_1", "bash", false)
+    land(t)
+    t.turn_ends(A)
+    expect(name .. ": " .. t.states(), name .. ": off, running")
+  end
+end)
+
+case("of two calls you moved, the one after your last message is waited for", function()
+  local t = start()
+  t.status(A, "working")
+  t.turn_starts(A)
+  t.background(A, "call_1", "bash", false)
+  t.says(A)
+  t.background(A, "call_2", "bash", false)
+  t.turn_ends(A)
+  expect(t.states(), "off, running")
+  t.task(A, "call_2", "bash", "done")
+  t.wakes(A)
+  t.turn_ends(A)
+  expect(t.states(), "off, running, done")
+end)
+
+case("your last message is found however long the turn went on after it, and read for only when needed", function()
+  local t = start()
+  t.status(A, "working")
+  t.turn_starts(A)
+  t.background(A, "call_1", "bash", false)
+  t.says(A)
+  for _ = 1, 50 do
+    t.returned(A, {})
+  end
+  t.turn_ends(A)
+  expect(t.states(), "off, running, done")
+  -- With no call to wait for, only the end of the history is read.
+  t.reads = {}
+  t.turn_starts(A)
+  t.turn_ends(A)
+  for _, last in ipairs(t.reads) do
+    expect(last, 1)
+  end
+end)
+
 case("Esc in a turn beside a task: the turns of another session show done, or their error", function()
   local t = start()
   t.status(A, "working")
@@ -515,6 +634,19 @@ case("neither your own message in the marker's words nor another that maki hides
   t.hidden(A, "go on")
   t.turn(B)
   expect(t.states(), "off, running")
+end)
+
+case("Esc in a turn you start in another session than the call you moved: the done that the call held back", function()
+  local t = start()
+  t.status(A, "working")
+  t.turn_starts(A)
+  t.background(A, "call_1", "bash", false)
+  t.turn_ends(A)
+  expect(t.states(), "off, running")
+  t.status(B, "working")
+  t.turn_starts(B)
+  t.status(B, "idle")
+  expect(t.states(), "off, running, done")
 end)
 
 case("a background subagent: running until its result is in, even when the model asked for it", function()
