@@ -18,8 +18,10 @@ pigeon_test_setup() {
 	# Never your config: a test must not send a real push.
 	export XDG_CONFIG_HOME=$BATS_TEST_TMPDIR/config
 	export PIGEON_CONFIG=$XDG_CONFIG_HOME/pigeon/config
-	# Nor your harness settings, which pigeon status reads under HOME.
+	# Nor your harness settings, which pigeon status reads under HOME and
+	# XDG_DATA_HOME.
 	export HOME=$BATS_TEST_TMPDIR/home
+	export XDG_DATA_HOME=$BATS_TEST_TMPDIR/data
 	PANE_DIR=$BATS_TEST_TMPDIR/demo-project
 	mkdir -p "$HOME" "$PANE_DIR"
 	TEST_SERVER=pigeon-test-$$-$BATS_SUITE_TEST_NUMBER

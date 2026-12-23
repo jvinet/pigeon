@@ -14,8 +14,8 @@ window) and shows a small marker while the agent works. While you are AFK, it
 also pushes a notification to your phone through [ntfy](https://ntfy.sh). Each
 notification method is a module, so a new one needs no change to the core.
 
-It supports Claude Code, Pi, OpenCode and hax, and hangman and kingpin, which
-run `pigeon hook hangman` and `pigeon hook kingpin` through their `notify`
+It supports Claude Code, Pi, OpenCode, hax and maki, and hangman and kingpin,
+which run `pigeon hook hangman` and `pigeon hook kingpin` through their `notify`
 settings. hax runs no hooks:
 `pigeon run hax` taps the pane's output for the state reports that hax
 writes to the terminal (OSC 7501). It was written to replace
@@ -32,7 +32,8 @@ make lint          # shellcheck every shell file
 make test-bash32   # the suites under bash 3.2 and tmux 3.5a, in the bash:3.2 container (needs docker)
 make test-pi       # the Pi extension: unit tests, then a real Pi with a faux model (needs node and pi)
 make test-opencode # the OpenCode plugin against a fake TUI plugin context (needs node)
-make mutate        # break each rule once and check that its tests go red (needs python3)
+make test-maki     # the maki package: unit tests, then a real maki with a stub model (needs lua, node and maki)
+make mutate        # break each rule once and check that its tests go red (needs python3, node and lua)
 make check         # lint, then test
 ```
 
@@ -62,12 +63,13 @@ pigeon.tmux                      the tmux entry point: look options, formats, th
 integrations/claude/hooks.json   the hook entries pigeon install claude merges into settings.json
 integrations/pi/pigeon.ts        the Pi extension; integrations/pi/test/ has its tests and a faux model
 integrations/opencode/           the OpenCode TUI plugin: tui.ts (what OpenCode loads), pigeon.ts (the logic), test/
+integrations/maki/               the maki package: plugin.toml (what it may do), plugin/pigeon.lua, test/ (unit tests, a stub model)
 tests/*.bats                     the suites; tests/helpers.bash starts each test's tmux server
 tests/fixtures/claude/           hook payloads recorded from Claude Code 2.1.332, and a settings.json
 tests/fixtures/pi/settings.json  a Pi settings.json, for the install tests
 tests/fixtures/hax/fake-hax.sh   hax as the tests see it: type a state into it and it prints the report
 tests/mutate.py                  the mutation check behind make mutate
-Makefile                         test, lint, test-bash32, mutate, check
+Makefile                         test, lint, test-bash32, test-pi, test-opencode, test-maki, mutate, check
 docs/design/pigeon.md            the design, the premises measured, decisions made while building
 ```
 
@@ -150,6 +152,32 @@ docs/design/pigeon.md            the design, the premises measured, decisions ma
   hax. The tap acts only on `ESC ] 7501 ;` records, never on words, and
   passes `--pid` for every state but off, which can arrive after hax has
   handed the terminal back.
+- **maki's status comes once per frame, and its turn events as they happen.** A
+  whole turn can fit in one frame, and a status can count a background command
+  before maki reports it as a task (V22), so
+  `integrations/maki/plugin/pigeon.lua` works the pane's state out again after
+  each event, from what it has noted of every session, and calls Pigeon only on
+  a change, or after you stopped a task, when Pigeon may have dropped the last
+  call. A command the model started in the background may be a server, so it
+  holds back no done, as for Claude Code (V8): the package knows one by its
+  `ToolDone`, which comes first, with the input as the model wrote it, in any
+  shape that maki takes except JSON so broken that maki has to mend it. A call
+  you moved there holds one back until you say something more. A subagent always
+  holds one back; one that ran in the turn until you moved it is the only task
+  that maki reports with no `plugin`.
+- **What maki has no event for is in its history** (V26). An Esc beside a
+  background task, a message typed while a turn runs, and a turn started with
+  only an image fire nothing that says so. The package reads
+  `maki.session.messages` for them. Many messages there have the role `user`
+  and are not the user's: a tool's results (with images), a task's result, a
+  nudge, the question that a compaction's summary answers. `TurnStart` comes
+  before the message lands, so the history may still end in the last turn's Esc:
+  only one newer than the turn's start counts. And a compaction or a rewind
+  replaces the history, so the package also looks in those it replaced
+  (`maki.session.windows`), which maki reads from disk.
+- **OpenCode and maki are wired by a symlink**, through the `pigeon_link_*`
+  functions in `lib/install.sh`. A link is Pigeon's when it leads to some
+  checkout's `integrations/NAME`; anything else in its place is left alone.
 - **kingpin reports its run, and its workers stay child agents.** kingpin's
   `notify` runs `pigeon hook kingpin <event>` from the pane it runs in, and an
   event counts only when `KINGPIN_PID` owns the pane's terminal. Its headless
@@ -259,14 +287,15 @@ docs/design/pigeon.md            the design, the premises measured, decisions ma
   the test. Both ends of the stub sleep's FIFO open it read-write, which never
   blocks, and each waits for a marker the other leaves.
 - `make test-bash32` runs the suites under bash 3.2.57 and Alpine's tmux 3.5a,
-  the oldest tmux they have passed on.
+  the oldest tmux they have passed on. The image names its Alpine release,
+  because `bash:3.2` moves to each new one: by 2026-12-22 it had tmux 3.8a.
 - The Pi extension's tests are Node, after hangman's: `unit.mjs` runs the
   extension against a fake Pi API (Node runs the `.ts` directly), and `run.mjs`
   runs a real Pi in RPC mode with the faux model in `faux.ts` and a stub
   `pigeon` that records each call (`PIGEON_BIN`). An extension test that
   waits on the stub's record polls a file; it never sleeps a fixed time.
 - `tests/mutate.py` takes a list as a mutation's test: a command, red when it
-  fails. That is how the Pi and OpenCode shims' rules are checked.
+  fails. That is how the Pi, OpenCode and maki shims' rules are checked.
 - The OpenCode plugin keeps its logic in `pigeon.ts`, which imports nothing
   from OpenCode, so `integrations/opencode/test/unit.mjs` runs it in Node
   against a fake context. It runs with `--preserve-symlinks`, so a test that
@@ -277,6 +306,16 @@ docs/design/pigeon.md            the design, the premises measured, decisions ma
   environment. Probe with `opencode --standalone` (a private server), and a
   private `XDG_CONFIG_HOME` for plugins, so nothing reaches the shared
   service or your config.
+- **The maki package keeps to what Lua 5.2 and Luau share**, so
+  `integrations/maki/test/unit.lua` runs it in plain `lua` against a fake maki
+  that fires events in the order the real one does (V22). A rule about that
+  order belongs there: the real maki breaks it only on a busy machine.
+- `integrations/maki/test/run.mjs` runs the real maki in panes of a private tmux
+  server, with private HOME and XDG directories and a stub model in its own
+  process. A case compares every change of the pane's state, read from Pigeon's
+  debug log, so a wrong state that lasts a moment still fails it. `MAKI_BIN`
+  names another maki. After a change to how the package handles events, run
+  many at once (20 is what showed the lost done).
 
 ## Documentation
 

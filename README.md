@@ -33,8 +33,9 @@ away from the keyboard, Pigeon also pushes a notification to your phone through
 [list of your agents](#the-panes-list) and their states, and Enter takes you to
 the one you pick.
 
-It supports Claude Code, Pi, OpenCode and
+It supports Claude Code, Pi, OpenCode,
 [hax](https://github.com/OleksandrChekhovskyi/hax),
+[maki](https://github.com/tontinton/maki),
 [hangman](https://github.com/jvinet/hangman), and [kingpin](#kingpin).
 
 ## Install
@@ -69,8 +70,8 @@ clone for you.
    ln -s ~/.tmux/plugins/pigeon/bin/pigeon ~/.local/bin/pigeon
    ```
 
-3. **Harnesses.** `pigeon install all` wires Claude Code, Pi and OpenCode to the
-   same clone, and prints the alias that starts hax through Pigeon. Each
+3. **Harnesses.** `pigeon install all` wires Claude Code, Pi, OpenCode and maki
+   to the same clone, and prints the alias that starts hax through Pigeon. Each
    harness's section below says what it changes.
 4. **hangman.** If your agents send commands through hangman, add its notify
    line to hangman's `client.toml`; see [hangman](#hangman).
@@ -78,9 +79,9 @@ clone for you.
    this clone.
 
 `<prefix> U` updates the clone with a `git pull`. Run `pigeon install all` again
-afterwards, so the harnesses get any hook the update added. Pi and OpenCode load
-their plugin's new code when they next start (for OpenCode's service,
-`opencode service restart`).
+afterwards, so the harnesses get any hook the update added. Pi, OpenCode and
+maki load their plugin's new code when they next start (for OpenCode's service,
+`opencode service restart`; maki also takes it on `/reload`).
 
 Before you take Pigeon out of TPM's list, run `pigeon uninstall all`. TPM's
 clean (`<prefix> M-u`) deletes the clone, and the harnesses would be left
@@ -341,6 +342,71 @@ names the hax binary, when it isn't the `hax` on PATH.
 - `pigeon status` can't see an alias. It checks that the hax on PATH sends the
   reports, and names each pane that runs hax without a tap.
 
+## maki
+
+```sh
+pigeon install maki     # links integrations/maki into ~/.local/share/maki/site/pack/pigeon/start/
+pigeon uninstall maki   # removes the link
+```
+
+No config file is edited. The link makes Pigeon a maki package. maki loads it at
+its next start, and one that is running loads it on `/reload`. It needs maki
+0.8.2 or newer: an older maki skips the package and warns. `XDG_DATA_HOME` moves
+maki's data directory.
+
+maki gives a package placed there the permissions that its
+[plugin.toml](integrations/maki/plugin.toml) asks for, with no prompt. Pigeon's
+asks to run a program, to read the environment, and to read the session.
+
+| maki event                                           | State                                                                            |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------- |
+| (the package loads)                                  | off                                                                              |
+| `TurnStart`                                          | running                                                                          |
+| `SessionStatusChanged`: `needs_input`                | needs-input, in maki's words: `Permission requested: bash`, `Question requested` |
+| `SessionStatusChanged`: `working`                    | running: back to work after an answer, `/compact`, or a background task          |
+| `TurnEnd`                                            | done, with the limit it stopped on: `max_tokens`, `max_turns` or `max_budget`    |
+| `TurnError`                                          | done, with the error `error`                                                     |
+| `CompactionDone`, for `/compact`                     | done                                                                             |
+| `SessionStatusChanged`: `idle`, and no turn finished | off: Esc                                                                         |
+| `SessionEnd`: maki quits or reloads, or `/new`       | off                                                                              |
+
+- **One maki can have several sessions open.** The pane shows the most urgent:
+  needs-input, then running, then an error, then done.
+- **Background work.** A subagent ends, and then wakes the agent, so the pane
+  stays running until the agent has read the result, whatever you ask meanwhile.
+  A call you moved to the background (Ctrl+B) mostly ends too, but it may also
+  be a server. So the pane waits for it only until you say something more, in
+  any of maki's sessions: the turn that answers you ends in done, even if that
+  call still runs. A command the model itself started in the background may be a
+  server that never ends, so even the turn that started it ends in done. If such
+  a command or call does end, maki wakes the agent for one more turn, which ends
+  in a done of its own.
+- **Esc while a background task runs** fires no event, so the pane stays running
+  until your next turn or `/compact` ends, in any session, or the task does. If
+  you set maki's `agent.post_compaction_instructions`, a `/compact` in the
+  session where you pressed Esc doesn't count.
+- **`/compact` beside a command that holds back no done** shows no running
+  marker while it runs. It ends in done all the same.
+- **A hangman request that you stop in `/tasks`** lets its pane go to done, if
+  its client is dead by the time Pigeon looks. On a busy machine it may not be,
+  and the pane then stays as it was until your next turn.
+- **A `/compact` that fails goes off**, as one you stop does: maki doesn't say
+  which it was.
+- **maki's bell can recolor the tab.** maki rings the terminal's bell when it
+  waits on you, or finishes while you look elsewhere, unless your terminal shows
+  its notifications (Ghostty, iTerm2, Kitty, Warp, WezTerm). tmux draws a window
+  that rang in `window-status-bell-style`, `reverse` by default, which swaps
+  Pigeon's colors. To keep them, set that style to `none`, or set
+  `ui.notifications = "off"` in maki.
+- A `maki -p` that maki's bash tool runs loads the package too, and changes
+  nothing: it has no terminal. One you run yourself, or `maki --exit-on-done`,
+  quits as it finishes, so its pane goes off, with no done and no push.
+- A maki that a signal kills reports nothing, and its pane keeps its state until
+  another maki starts in it, or `pigeon reset`. `maki --no-plugins` loads no
+  package, so its pane shows nothing.
+- The package passes on a state, what maki says it waits on, and why a turn
+  stopped: never your prompt, the agent's output, or an error's message.
+
 ## hangman
 
 [hangman](https://github.com/jvinet/hangman) runs an agent's commands for
@@ -488,8 +554,8 @@ pigeon hook hangman <wait|end>             # hangman's client runs this; see han
 pigeon hook kingpin <event>                # kingpin's notify runs this; see kingpin
 pigeon hook hax PID                        # the tap on hax's pane; pigeon run hax starts it
 pigeon run hax [ARGS]                      # hax, with a tap on its pane; alias hax to it
-pigeon install <claude|pi|opencode|hax|all>
-pigeon uninstall <claude|pi|opencode|hax|all>
+pigeon install <claude|pi|opencode|hax|maki|all>
+pigeon uninstall <claude|pi|opencode|hax|maki|all>
 pigeon afk [on|off|toggle|status]          # manual AFK; status also shows effective AFK and why
 pigeon notify-test   # one push through the configured server, at once
 pigeon panes [--client CLIENT | --popup CLIENT]  # the panes list; piped, the rows
@@ -499,7 +565,7 @@ pigeon version       # the release, and the commit this checkout is at
 ```
 
 `pigeon version` prints the release and, when Pigeon runs from a git clone, the
-clone's commit: `pigeon 1.2.0 (db7dede)`. The commit ends in `-dirty` when a
+clone's commit: `pigeon 1.3.0 (db7dede)`. The commit ends in `-dirty` when a
 tracked file has changed since.
 
 `pigeon panes --popup CLIENT` opens the list in a popup on CLIENT, a name from
@@ -513,11 +579,12 @@ to `~/.local/state/pigeon/pigeon.log` (`PIGEON_LOG` overrides; `PIGEON_DEBUG=1`
 also logs each decision). A needs-input carries what it waits on (`--wait`), and
 a done that stopped on an error carries the error (`--error`). `--pid` names the
 agent's process: the event counts only when that process owns the pane's
-terminal, so a child agent changes nothing. The Pi and OpenCode plugins pass it.
+terminal, so a child agent changes nothing. The Pi, OpenCode and maki plugins
+pass it.
 
 ## What is and isn't tested
 
-- `make test`: 270 tests, each on its own tmux server. They cover each
+- `make test`: 281 tests, each on its own tmux server. They cover each
   transition, needs-input over done and done over running, attention only when
   no client views the window, clearing on a visit, a switch to another session
   and an attach, the running marker, a killed pane, loading `pigeon.tmux` again,
@@ -586,7 +653,7 @@ terminal, so a child agent changes nothing. The Pi and OpenCode plugins pass it.
   reaching EOF while the delivery waits. The config parser: comments, quotes,
   CRLF, unknown keys and bad values, and that the file never runs. AFK: each
   rule, with a stub `date` for the idle one.
-- `make mutate` breaks each of 232 rules once, and each turns its tests red.
+- `make mutate` breaks each of 326 rules once, and each turns its tests red.
 - hangman, end to end (2026-11-26): a real Claude Code 2.1.332 session (Haiku)
   in a private tmux server ran `hangman run`, from a hangman build with the
   `notify` setting, against a fake broker, with a 5 s Bash timeout and pushes
@@ -653,6 +720,32 @@ terminal, so a child agent changes nothing. The Pi and OpenCode plugins pass it.
   `question: Color`; a finished run turned it red; Esc turned it off; quitting
   cleared it. A second TUI on the same server colored only its own pane. A
   needs-input answered within the settle delay sent no push.
+- maki (`make test-maki`): 56 unit tests of the package in plain Lua, against a
+  fake maki that fires events in the order the real one does: each way a turn
+  ends, prompts, several sessions, `/compact`, background calls, stopping them,
+  servers and batches of them in each shape that maki takes, call order, a call
+  that hangs or fails, quitting, outside tmux, and that no call carries the
+  prompt or the server's words. Then 33 cases in a real maki 0.8.2, in panes of
+  a private tmux server, with a stub model and this checkout's `bin/pigeon`,
+  each comparing every change of the pane's state: a turn, a prompt on the
+  command line, a permission prompt, Esc and a refused request, a server alone,
+  in a batch and in six more shapes, a call moved to the background with
+  Ctrl+B, turns beside a moved server in the same session and in another, a
+  message typed while a turn runs, an image sent with no text, also after a
+  `/compact`, a turn beside a subagent and beside one or two moved there with
+  Ctrl+B, Esc beside a server and then a turn in the same session or in another,
+  a rewind or `/compact`, a moved call and a hangman request's task stopped in
+  `/tasks`, `/compact`, alone and beside a server, two sessions, a `maki -p` the
+  agent runs, and `/reload`, with Pigeon installed and uninstalled. Run 100
+  times, 20 at once, every case passed.
+- maki by hand (2026-12-22), the same way: a question; a plan, from `Plan ready`
+  to its approval; Ctrl+C while running, done and at a prompt; `/exit`; a
+  package installed into a running maki, which `/reload` loaded. A maki killed
+  by a signal kept its state until the next one started in the pane. Pushes to a
+  local capture server came as `maki needs input`
+  (`Permission requested: bash`), `maki is done` and `maki stopped: max_tokens`.
+  `pigeon hook hangman wait`, run from maki's bash tool, held the pane until its
+  `end`.
 - A real setup, after it moved off tmux-agent-indicator on 2026-11-25. Its new
   `~/.tmux.conf`, loaded into a private server (without TPM) with a client
   attached, drew an unviewed tab yellow, then with `…`, then red, and
@@ -676,7 +769,8 @@ terminal, so a child agent changes nothing. The Pi and OpenCode plugins pass it.
 - Not yet: macOS. The code keeps to bash 3.2 and to flags that BSD and GNU tools
   share, but no test has run on a Mac. Nor OpenCode's shared background service
   loading the plugin (every check used `--standalone`). Nor a released hax:
-  0.7.0 sends no reports, and every check used master.
+  0.7.0 sends no reports, and every check used master. Nor maki with a real
+  model: every check used a stub.
 
 ## Development
 
@@ -691,6 +785,7 @@ make check                           # lint, then test
 make test-bash32                     # the suites under bash 3.2 (needs docker)
 make test-pi                         # the Pi extension (needs node and pi)
 make test-opencode                   # the OpenCode plugin (needs node)
+make test-maki                       # the maki package (needs lua, node and maki)
 make mutate                          # break each rule once; its tests must go red
 ```
 

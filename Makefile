@@ -7,7 +7,9 @@ SHELL_FILES = $(wildcard bin/pigeon pigeon.tmux) \
 
 # Extra flags for bats, e.g. BATS_FLAGS='--filter precedence' or '--verbose-run'.
 BATS_FLAGS ?=
-BASH32_IMAGE := bash:3.2
+# Alpine 3.22 has tmux 3.5a, the oldest the suites pass on; bash:3.2 alone moves
+# to each new Alpine, and its tmux with it.
+BASH32_IMAGE := bash:3.2-alpine3.22
 
 .DEFAULT_GOAL := help
 
@@ -51,8 +53,13 @@ test-pi: ## Test the Pi extension: unit tests, then a real Pi with a faux model 
 test-opencode: ## Test the OpenCode plugin against a fake TUI plugin context (needs node)
 	node --preserve-symlinks --disable-warning=MODULE_TYPELESS_PACKAGE_JSON integrations/opencode/test/unit.mjs
 
+.PHONY: test-maki
+test-maki: ## Test the maki package: unit tests, then a real maki with a stub model (needs lua, node and maki)
+	lua integrations/maki/test/unit.lua
+	node integrations/maki/test/run.mjs
+
 .PHONY: mutate
-mutate: ## Break each rule once and check that its tests go red (needs python3)
+mutate: ## Break each rule once and check that its tests go red (needs python3, node and lua)
 	python3 tests/mutate.py
 
 .PHONY: check

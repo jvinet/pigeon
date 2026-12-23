@@ -1,0 +1,17 @@
+# Pigeon's maki package. maki grants it exactly the permissions listed here.
+
+# The release this was measured on. maki skips the package, and says so, when
+# it is older. Before 0.7.4, needs_input doesn't say what maki waits on.
+min_maki_version = "0.8.2"
+
+[permissions]
+# Runs this checkout's bin/pigeon.
+run = true
+# Reads TMUX, TMUX_PANE and PIGEON_BIN.
+env = true
+# Without it, maki cuts TurnStart, ToolDone and CompactionDone, and warns on
+# screen about each. Pigeon reads three things it guards: whether a turn has a
+# text, so that you started it; which commands the model asked to run in the
+# background; and, in the session's history, whether you pressed Esc and when
+# you last said something.
+session_read = true

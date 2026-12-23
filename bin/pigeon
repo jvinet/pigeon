@@ -8,7 +8,7 @@
 set -u
 
 # The release, which `pigeon version` prints.
-PIGEON_VERSION=1.2.0
+PIGEON_VERSION=1.3.0
 
 # Find the checkout, following symlinks: `readlink -f` is missing on older
 # macOS. Parameter expansion, not dirname, keeps the hot path free of forks.
@@ -43,9 +43,9 @@ pigeon_usage() {
 		"                    a kingpin run's state changed, or its kingpin exits (kingpin's notify runs this)" \
 		"  hook hax PID      read hax's output on stdin, as the tap on its pane (pigeon run hax starts it)" \
 		'  run hax [ARGS]    start hax with ARGS, and follow its state: alias hax to it' \
-		'  install <claude|pi|opencode|hax|all>' \
+		'  install <claude|pi|opencode|hax|maki|all>' \
 		"                    wire Pigeon into a harness's config, saving a copy first" \
-		'  uninstall <claude|pi|opencode|hax|all>' \
+		'  uninstall <claude|pi|opencode|hax|maki|all>' \
 		'                    remove exactly what install added' \
 		'  afk [on|off|toggle|status]' \
 		'                    manual AFK, as <prefix> BSpace toggles it; status shows effective AFK' \
@@ -59,7 +59,7 @@ pigeon_usage() {
 }
 
 # pigeon_version: prints the release, and the commit when this checkout is a
-# git clone, as TPM keeps it: `pigeon 1.2.0 (db7dede)`, with -dirty when a
+# git clone, as TPM keeps it: `pigeon 1.3.0 (db7dede)`, with -dirty when a
 # tracked file differs from that commit. Only the checkout's own .git counts:
 # a copy kept inside another repository is not at that repository's commit.
 pigeon_version() {
