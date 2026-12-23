@@ -57,17 +57,26 @@ const SHAPES = {
  * The model. The last line of the last user message says what it does:
  *   bash CMD     asks for a bash call
  *   SHAPE CMD    asks for one in the background, written as SHAPES has it
- *   subagent     asks for a subagent in the background, which replies once
- *                the test calls answer(), and goes on once it calls resume()
+ *   subagent     asks for a subagent in the background, and goes on once the
+ *                test calls resume()
+ *   delegate     asks for a subagent in the turn
+ *   delegates    asks for two of them, in a batch
  *   hold         starts a reply, and never ends it
  *   fail STATUS  refuses the request
- * It replies to anything else, and to a tool's result, with a line of text.
+ * It replies to anything else, and to a tool's result, with a line of text. A
+ * subagent says that it is looking, and ends once the test calls answer().
  */
 let calls = 0;
 let paused;
 const SUBAGENT = "the subagent's prompt";
-let answer, resume;
-const answered = new Promise((resolve) => (answer = resolve));
+const LOOKING = "looking";
+const subagent = { description: "the stub's subagent", prompt: SUBAGENT };
+const SUBAGENTS = {
+	subagent: ["task", { ...subagent, background: true }],
+	delegate: ["task", subagent],
+	delegates: ["batch", { tool_calls: [{ tool: "task", parameters: subagent }, { tool: "task", parameters: subagent }] }],
+};
+let answer, answered, resume;
 const model = http.createServer((req, res) => {
 	let body = "";
 	req.on("data", (d) => (body += d));
@@ -82,7 +91,6 @@ const model = http.createServer((req, res) => {
 		const text = (c) => (typeof c === "string" ? c : (c ?? []).map((p) => p.text ?? "").join("\n"));
 		const said = text(messages.findLast((m) => m.role === "user")?.content).trim().split("\n").pop().trim();
 		const afterTool = messages.at(-1).role === "tool";
-		if (said.endsWith(SUBAGENT)) await answered;
 		const [, verb, arg] = (!afterTool && /^([a-z-]+) ?(.*)$/.exec(said)) || [];
 		if (verb === "fail") {
 			res.statusCode = Number(arg);
@@ -92,12 +100,15 @@ const model = http.createServer((req, res) => {
 		const send = (delta, finish_reason = null) =>
 			res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] })}\n\n`);
 		if (verb === "hold") return send({ role: "assistant", content: "holding" });
-		if (verb === "bash" || verb === "subagent" || Object.hasOwn(SHAPES, verb)) {
+		if (said.endsWith(SUBAGENT)) {
+			send({ role: "assistant", content: LOOKING });
+			await answered;
+		}
+		if (verb === "bash" || Object.hasOwn(SUBAGENTS, verb) || Object.hasOwn(SHAPES, verb)) {
 			const bash = { command: arg, description: `the stub's ${verb}` };
 			const [name, args] =
 				verb === "bash" ? ["bash", bash]
-				: verb === "subagent" ? ["task", { description: "the stub's subagent", prompt: SUBAGENT, background: true }]
-				: SHAPES[verb](bash);
+				: SUBAGENTS[verb] ?? SHAPES[verb](bash);
 			const call = { index: 0, id: `call_${++calls}`, type: "function" };
 			send({ role: "assistant", tool_calls: [{ ...call, function: { name, arguments: JSON.stringify(args) } }] });
 			send({}, "tool_calls");
@@ -226,21 +237,27 @@ class Maki {
 		await this.shows("[BUILD]");
 	}
 
+	/** Waits until maki counts N tasks in the background. */
+	async tasks(n) {
+		await this.until(() => new RegExp(` ${n} tasks? Ctrl`).test(this.screen()));
+	}
+
 	/**
-	 * Has the model run CMD, and moves the call to the background, as you
-	 * would: the task is then maki's NTH. TYPING is a message you send before
-	 * the turn goes on.
+	 * Has the model make the call that ASK is for, and moves it to the
+	 * background, as you would, once maki shows SIGN. maki then counts TASKS.
+	 * TYPING is a message you send before the turn goes on.
 	 */
-	async move(cmd, { nth = 1, typing } = {}) {
+	async move(ask, { sign = "ctrl+b background", tasks = 1, typing } = {}) {
 		const replies = () => this.screen().split(READ_IT).length;
 		const before = replies();
-		this.say(`bash ${cmd}`);
+		this.say(ask);
 		await this.shows("ctrl+b background");
+		await this.shows(sign);
 		// A model takes far longer than a frame to reply. On a busy machine the
 		// stub doesn't, and the turn then ends before maki reports the task.
 		const resume = pause();
 		this.key("C-b");
-		await this.until(() => new RegExp(` ${nth} tasks? Ctrl`).test(this.screen()));
+		await this.tasks(tasks);
 		if (typing) {
 			this.say(typing);
 			await this.shows("╭ Queue");
@@ -418,7 +435,7 @@ const cases = [
 		args: ["--yolo"],
 		async play(maki) {
 			await maki.ready();
-			await maki.move("until [ -e go ]; do sleep 0.1; done");
+			await maki.move("bash until [ -e go ]; do sleep 0.1; done");
 			fs.writeFileSync(path.join(work, "go"), "");
 			// The turn that the result woke, not the one before it.
 			await maki.shows("a reply");
@@ -430,7 +447,7 @@ const cases = [
 		args: ["--yolo"],
 		async play(maki) {
 			await maki.ready();
-			await maki.move(SERVE);
+			await maki.move(`bash ${SERVE}`);
 			await maki.turns("running");
 			maki.say("hello");
 			await maki.turns("done");
@@ -443,7 +460,7 @@ const cases = [
 		args: ["--yolo"],
 		async play(maki) {
 			await maki.ready();
-			await maki.move(SERVE);
+			await maki.move(`bash ${SERVE}`);
 			await maki.newSession();
 			maki.say("hello");
 			await maki.turns("running", "done");
@@ -454,7 +471,7 @@ const cases = [
 		args: ["--yolo"],
 		async play(maki) {
 			await maki.ready();
-			await maki.move(SERVE, { typing: "hello" });
+			await maki.move(`bash ${SERVE}`, { typing: "hello" });
 			await maki.shows("a reply");
 			await maki.turns("running", "done");
 		},
@@ -464,7 +481,7 @@ const cases = [
 		args: ["--yolo"],
 		async play(maki) {
 			await maki.ready();
-			await maki.move(SERVE);
+			await maki.move(`bash ${SERVE}`);
 			await maki.turns("running");
 			await maki.attach(IMAGE);
 			maki.key("Enter");
@@ -478,7 +495,7 @@ const cases = [
 			await maki.ready();
 			maki.say("subagent");
 			// As for a call that you move: the turn goes on once maki has the task.
-			await maki.until(() => / 1 task Ctrl/.test(maki.screen()));
+			await maki.tasks(1);
 			resume();
 			await maki.shows(READ_IT);
 			maki.say("hello");
@@ -488,6 +505,23 @@ const cases = [
 			await maki.turns("running", "done");
 		},
 	},
+	...[
+		["delegate", 1, "a subagent"],
+		["delegates", 2, "a batch of two subagents"],
+	].map(([verb, tasks, what]) => ({
+		name: `a turn you start beside ${what} that you moved to the background: running until maki has read each answer`,
+		args: ["--yolo"],
+		async play(maki) {
+			await maki.ready();
+			// maki reports one that has said something without its plugin.
+			await maki.move(verb, { sign: LOOKING, tasks });
+			maki.say("hello");
+			await maki.shows("a reply");
+			answer();
+			await maki.until(() => !/ tasks? Ctrl/.test(maki.screen()));
+			await maki.turns("running", "done");
+		},
+	})),
 	{
 		name: "Esc in a turn beside a server: the turns of another session still end in done, or in their error",
 		args: ["--yolo"],
@@ -529,7 +563,7 @@ const cases = [
 			await maki.ready();
 			maki.say(`server ${SERVE}`);
 			await maki.turns("running", "done");
-			await maki.move(SERVE, { nth: 2 });
+			await maki.move(`bash ${SERVE}`, { tasks: 2 });
 			await maki.turns("running");
 			await maki.stop("bash");
 			await maki.turns("done");
@@ -643,6 +677,7 @@ pigeon("install", "maki");
 let passed = 0;
 for (const c of cases) {
 	paused = undefined;
+	answered = new Promise((resolve) => (answer = resolve));
 	const maki = new Maki(...(c.args ?? []));
 	let problem;
 	try {

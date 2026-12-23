@@ -361,13 +361,16 @@ an Esc must not bring back a done that you have already seen.
   hold back every done, so the package knows those by the input of their
   `ToolDone` and doesn't count them. The rule is Claude Code's (V8). maki lists
   a batch as one task and each call still running in it as another, `ID/N`, so
-  the package reads the calls of a batch too.
+  the package reads the calls of a batch too. (A subagent in a batch has an id
+  of its own, `session-…`.)
 - **A call you moved may be a server too**, and nothing tells it from a build.
   So the pane waits for it only until you say something more, in any session:
   from then on it holds back no done, as a command the model started doesn't.
   Claude Code needs no such rule, because `idle_prompt` clears its marker. A
-  subagent, which maki reports with `plugin` `task`, always ends, so the pane
-  waits for it whatever you say.
+  subagent always ends, so the pane waits for it whatever you say. maki reports
+  one that starts in the background with `plugin` `task`. One that runs in the
+  turn is a task with no `plugin`, and if you move it to the background, maki
+  doesn't report it again until it ends. Every other task has a `plugin`.
 - **What you say has no event of its own.** `TurnStart` has the text of a turn
   you start, so the calls that run then are let go at once. But maki answers a
   message you type while a turn runs in the same turn, with no new `TurnStart`,
@@ -932,6 +935,7 @@ events, in order; `status` is `SessionStatusChanged`, `task` is
 | A reply cut at the token limit             | `TurnEnd` (`max_tokens`), status `idle`                                                                                           |
 | `/compact`                                 | status `working`, `CompactionDone`, status `idle`; with no `CompactionDone` when it was stopped or refused                        |
 | A call moved to the background with Ctrl+B | `ToolDone`, task `working`, `TurnEnd`. As it ended: task `done`, `TurnStart` (`text` empty), `TurnEnd`, status `idle`             |
+| A subagent moved there with Ctrl+B         | task `working` with no `plugin` as it starts, `ToolDone`, `TurnEnd`. As it ended: task `done` (`plugin` `task`), then as above    |
 | A command the model started there          | `ToolDone` (`input.background` true), `TurnEnd`, task `working`. As it ended: the same as the moved call                          |
 | A turn while that command ran              | `TurnStart`, `TurnEnd`: the status stayed `working`                                                                               |
 | A task stopped in `/tasks`                 | task `cancelled`, alone while another task runs; otherwise status `idle` came first                                               |
@@ -1142,7 +1146,9 @@ an agent in another terminal.
   maki's nudges to the model have it too. `test/unit.lua` pins each kind.
 - **A subagent is no server.** Once a turn you start stopped the wait for every
   task, a question you asked beside a subagent ended in a done while the
-  subagent still worked, and in a second one after its result.
+  subagent still worked, and in a second one after its result. The first fix
+  went by `plugin` `task`, and missed a subagent moved there with Ctrl+B, which
+  has none: its case had the model start the subagent in the background.
 - **A batch's calls are tasks too.** The first cut marked only the batch as a
   server. maki also reported the call that still ran in it, `ID/2`, so the pane
   stayed running.

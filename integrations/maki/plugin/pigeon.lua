@@ -414,7 +414,10 @@ end)
 on("TaskStatusChanged", function(data)
   local s = session(data.session_id)
   if data.status == "working" then
-    s.tasks[data.id] = s.tasks[data.id] or (data.plugin == "task" and "subagent" or "moved")
+    -- maki names the plugin of each call in the background. Only a subagent
+    -- that already ran in the turn comes without one, and if you move it there
+    -- later, maki doesn't report it again.
+    s.tasks[data.id] = s.tasks[data.id] or ((data.plugin or "task") == "task" and "subagent" or "moved")
     show()
     return
   end

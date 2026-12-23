@@ -462,7 +462,15 @@ case("a turn you start beside a background subagent: running until its result is
     local t = start()
     t.status(A, "working")
     t.turn_starts(A)
-    t.background(A, "call_1", "task", asked)
+    if not asked then
+      -- It ran in the turn until you moved it, and maki reports it only then,
+      -- without its plugin.
+      t.task(A, "call_1", nil, "working")
+      t.tool_done(A, "call_1", "task", {})
+      t.returned(A, { call = "call_1" })
+    else
+      t.background(A, "call_1", "task", asked)
+    end
     t.turn_ends(A)
     t.turn_starts(A)
     t.turn_ends(A)

@@ -163,7 +163,8 @@ docs/design/pigeon.md            the design, the premises measured, decisions ma
   `ToolDone`, which comes first, with the input as the model wrote it, in any
   shape that maki takes except JSON so broken that maki has to mend it. A call
   you moved there holds one back until you say something more. A subagent always
-  holds one back.
+  holds one back; one that ran in the turn until you moved it is the only task
+  that maki reports with no `plugin`.
 - **What maki has no event for is in its history** (V26). An Esc beside a
   background task, a message typed while a turn runs, and a turn started with
   only an image fire nothing that says so. The package reads
