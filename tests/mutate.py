@@ -655,6 +655,8 @@ MUTATIONS = [
      '    s.ended = ""\n    show()\n', "    show()\n", MAKI_UNIT),
     ("maki: a /compact over within a frame shows", "integrations/maki/plugin/pigeon.lua",
      '    s.ended = ""\n    show()\n', '    s.ended = ""\n', MAKI_UNIT),
+    ("maki: a /compact beside a server shows as running first", "integrations/maki/plugin/pigeon.lua",
+     "    if not active then\n      -- Beside", "    if false then\n      -- Beside", MAKI_UNIT),
     ("maki: a compaction inside a turn ends nothing", "integrations/maki/plugin/pigeon.lua",
      "  if not s.turn then", "  if true then", MAKI_UNIT),
     ("maki: a closed session no longer counts", "integrations/maki/plugin/pigeon.lua",

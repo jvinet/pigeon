@@ -397,6 +397,9 @@ an Esc must not bring back a done that you have already seen.
   maki reports the stop as it kills the client, with nothing after it, so a
   Pigeon that looks before the client is dead drops the done once more, and the
   pane waits for the next turn. That was 1 of 100 stops with 20 makis at once.
+- **`/compact` beside a server** changes no status, so `CompactionDone` is the
+  only event. Pigeon takes a done after a done for the same one, so the package
+  sends a running first, whenever the pane shows no work.
 - **The order of the events** (V22). maki fires a turn's events as it takes them
   off its queue. Then, once per frame, it compares each session's status with
   the last one it reported, and after that the tasks. So a turn that fits in one

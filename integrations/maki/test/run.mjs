@@ -570,6 +570,17 @@ const cases = [
 		},
 	},
 	{
+		name: "/compact beside a server, whose status says nothing: running, then done, all the same",
+		args: ["--yolo"],
+		async play(maki) {
+			await maki.ready();
+			maki.say(`server ${SERVE}`);
+			await maki.turns("running", "done");
+			maki.say("/compact");
+			await maki.turns("running", "done");
+		},
+	},
+	{
 		name: "two sessions: the one that waits on you, then the one that works",
 		async play(maki) {
 			await maki.ready();

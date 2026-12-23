@@ -382,7 +382,21 @@ case("/compact is no turn: running, then done; off when it fails or Esc stops it
   expect(t.states(), "off, running, done, running, off")
   -- One that is over before maki's next frame gets no status.
   t.fire("CompactionDone", A, { summary = SECRET })
-  expect(t.states(), "off, running, done, running, off, done")
+  expect(t.states(), "off, running, done, running, off, running, done")
+end)
+
+case("/compact beside a server: running, then done, which Pigeon would drop after another done", function()
+  local t = start()
+  t.status(A, "working")
+  t.turn_starts(A)
+  t.background(A, "call_1", "bash", true)
+  t.turn_ends(A)
+  t.fire("CompactionDone", A, { summary = SECRET })
+  expect(t.states(), "off, running, done, running, done")
+  -- While another session works, it changes nothing.
+  t.turn_starts(B)
+  t.fire("CompactionDone", A, { summary = SECRET })
+  expect(t.states(), "off, running, done, running, done, running")
 end)
 
 case("a compaction inside a turn ends nothing", function()

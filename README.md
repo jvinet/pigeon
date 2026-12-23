@@ -387,7 +387,7 @@ asks to run a program, to read the environment, and to read the session.
   Esc: the pane then stays running until a turn in that same session ends, or
   the task does.
 - **`/compact` beside a command that holds back no done** shows no running
-  marker, and no new done.
+  marker while it runs. It ends in done all the same.
 - **A hangman request that you stop in `/tasks`** lets its pane go to done, if
   its client is dead by the time Pigeon looks. On a busy machine it may not be,
   and the pane then stays as it was until your next turn.

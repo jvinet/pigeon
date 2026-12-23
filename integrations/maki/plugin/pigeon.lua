@@ -393,6 +393,14 @@ on("CompactionDone", function(data)
   local s = session(data.session_id)
   -- /compact is no turn. A compaction inside a turn ends nothing.
   if not s.turn then
+    if not active then
+      -- Beside a server maki's status says nothing of it, nor does it of one
+      -- shorter than a frame. It is work all the same, and Pigeon drops a done
+      -- that follows another.
+      s.turn = true
+      show()
+      s.turn = false
+    end
     s.ended = ""
     show()
   end
