@@ -361,6 +361,11 @@ an Esc must not bring back a done that you have already seen.
   `ToolDone` and doesn't count them. The rule is Claude Code's (V8). maki lists
   a batch as one task and each call still running in it as another, `ID/N`, so
   the package reads the calls of a batch too.
+- **How a model writes the call.** `ToolDone` has the input as the model wrote
+  it, before maki converts it. maki takes `"true"` for `true`, and in a batch a
+  string of JSON for the list or for a call, one call with no list, parameters
+  in a table, beside the tool, or some in each, and `functions.bash` for `bash`,
+  so the package does as well.
 - **The order of the events** (V22). maki fires a turn's events as it takes them
   off its queue. Then, once per frame, it compares each session's status with
   the last one it reported, and after that the tasks. So a turn that fits in one
@@ -1045,6 +1050,10 @@ an agent in another terminal.
   counted as new work and wiped the done. The package now counts a server from
   its `ToolDone`, which comes before both, and 100 runs of every case, 20 at
   once, passed. `test/unit.lua` pins the order.
+- **Only `true` counted as a request for the background.** maki also ran six
+  other ways to write one, and the pane then waited for that server. The test
+  gives each its own maki: with all of them in one session, a `running` that
+  stayed looked like the start of the next turn, and hid two broken rules.
 - **A batch's calls are tasks too.** The first cut marked only the batch as a
   server. maki also reported the call that still ran in it, `ID/2`, so the pane
   stayed running.

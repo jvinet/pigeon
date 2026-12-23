@@ -11,6 +11,13 @@ local PIGEON = "/opt/pigeon/bin/pigeon"
 local TMUX = { TMUX = "/tmp/x,1,0", TMUX_PANE = "%3" }
 -- What maki hands the plugin and no call may carry.
 local PROMPT, SECRET = "the words of a prompt", "the server's reply"
+-- What maki.json.decode makes of a string: plain Lua has no JSON of its own.
+local JSON = {
+  ["[]"] = {},
+  ["7"] = 7,
+  ['{"tool":"bash","background":true}'] = { tool = "bash", background = true },
+  ['[{"tool":"bash","background":true}]'] = { { tool = "bash", background = true } },
+}
 
 -- start loads the plugin into a fake maki, and returns the test's hold on it.
 --   env     maki's environment
@@ -58,6 +65,14 @@ local function start(opts)
     uv = {
       os_getenv = function(name)
         return (opts.env or TMUX)[name]
+      end,
+    },
+    json = {
+      decode = function(text)
+        if JSON[text] == nil then
+          return nil, "not JSON"
+        end
+        return JSON[text]
       end,
     },
     log = {
@@ -429,6 +444,42 @@ case("a server in a batch: each turn's end is done, once nothing else in the bat
   end
 end)
 
+case("a server in each shape that maki takes: the turn's end is done", function()
+  local call = { tool = "bash", background = true }
+  for i, shape in ipairs({
+    { "bash", { background = "true" } },
+    { "bash", { background = " True " } },
+    { "batch", { tool_calls = '[{"tool":"bash","background":true}]' } },
+    { "batch", { tool_calls = { '{"tool":"bash","background":true}' } } },
+    { "batch", { tool_calls = call } },
+    { "batch", { tool_calls = { { tool = "functions.bash", background = true } } } },
+    { "batch", { tool_calls = { { tool = "bash", background = true, parameters = { command = PROMPT } } } } },
+  }) do
+    local t = start()
+    t.status(A, "working")
+    t.turn_starts(A)
+    t.tool_done(A, "call_1", shape[1], shape[2])
+    t.task(A, "call_1", shape[1], "working")
+    if shape[1] == "batch" then
+      t.task(A, "call_1/1", "bash", "working")
+    end
+    t.turn_ends(A)
+    expect(i .. ": " .. t.states(), i .. ": off, running, done")
+  end
+end)
+
+case("a moved call that said no to the background: running", function()
+  for _, no in ipairs({ false, "false", "not true", 1 }) do
+    local t = start()
+    t.status(A, "working")
+    t.turn_starts(A)
+    t.tool_done(A, "call_1", "bash", { background = no })
+    t.task(A, "call_1", "bash", "working")
+    t.turn_ends(A)
+    expect(t.states(), "off, running")
+  end
+end)
+
 case("a batch with no server in it: running until its result is in", function()
   local t = start()
   t.status(A, "working")
@@ -447,7 +498,9 @@ case("a call whose input is missing or malformed: nothing to see", function()
   t.tool_done(A, "call_1", "bash", nil)
   t.tool_done(A, "call_2", "batch", {})
   t.tool_done(A, "call_3", "batch", { tool_calls = "[]" })
-  t.tool_done(A, "call_4", "batch", { tool_calls = { "bash", 7, {} } })
+  t.tool_done(A, "call_4", "batch", { tool_calls = { "bash", 7, {}, "7" } })
+  t.tool_done(A, "call_5", "batch", { tool_calls = { { tool = "bash", parameters = "no JSON" } } })
+  t.tool_done(A, "call_6", "bash", "no JSON")
   expect(t.states(), "off")
 end)
 

@@ -148,21 +148,34 @@ local function only_servers(s)
   return next(s.tasks) ~= nil
 end
 
+-- as_table returns VALUE, a part of a call's input, as a table, or an empty one
+-- when it is none. An event has the input as the model wrote it, and maki also
+-- takes a batch's list, or a call in it, that is a string of JSON.
+local function as_table(value)
+  if type(value) == "string" then
+    value = maki.json.decode(value)
+  end
+  return type(value) == "table" and value or {}
+end
+
 -- mark_servers notes in TASKS each command of call ID that the model itself
 -- sent to the background: a bash call, or some of a batch's calls. maki lists a
 -- batch as a task, and each call still running in it as another: ID/1, ID/2.
 local function mark_servers(tasks, id, tool, input)
-  if type(input) ~= "table" then
-    return
-  elseif tool == "bash" and input.background == true then
+  input = as_table(input)
+  if tool == "bash" and tostring(input.background):lower():match("^%s*true%s*$") then
     tasks[id] = "server"
-  elseif tool == "batch" and type(input.tool_calls) == "table" then
-    for i, c in ipairs(input.tool_calls) do
-      if type(c) == "table" then
-        -- Models write { tool, parameters } or { tool, ...parameters }.
-        mark_servers(tasks, id .. "/" .. i, c.tool, c.parameters or c)
-        tasks[id] = tasks[id] or tasks[id .. "/" .. i]
-      end
+  elseif tool == "batch" then
+    local calls = as_table(input.tool_calls)
+    -- maki takes one call with no list around it.
+    for i, c in ipairs(calls.tool and { calls } or calls) do
+      c = as_table(c)
+      local part, name = id .. "/" .. i, tostring(c.tool):gsub("^functions%.", "")
+      -- A call's parameters are in a table of their own, beside its tool, or
+      -- some in each.
+      mark_servers(tasks, part, name, c)
+      mark_servers(tasks, part, name, c.parameters)
+      tasks[id] = tasks[id] or tasks[part]
     end
   end
 end
