@@ -382,10 +382,9 @@ asks to run a program, to read the environment, and to read the session.
   a command or call does end, maki wakes the agent for one more turn, which ends
   in a done of its own.
 - **Esc while a background task runs** fires no event, so the pane stays running
-  until your next turn ends, in any session, or the task does. If you run
-  `/compact` in that session first, Pigeon can no longer tell that you pressed
-  Esc: the pane then stays running until a turn in that same session ends, or
-  the task does.
+  until your next turn or `/compact` ends, in any session, or the task does. If
+  you set maki's `agent.post_compaction_instructions`, a `/compact` in the
+  session where you pressed Esc doesn't count.
 - **`/compact` beside a command that holds back no done** shows no running
   marker while it runs. It ends in done all the same.
 - **A hangman request that you stop in `/tasks`** lets its pane go to done, if

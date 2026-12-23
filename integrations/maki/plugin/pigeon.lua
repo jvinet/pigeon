@@ -43,8 +43,9 @@
 -- session with no terminal, so Pigeon drops its events.
 --
 -- Of the history, the package reads who each message is from, what kinds of
--- parts it has, when it came, and whether it is the marker of an Esc. No call
--- carries a word of it, nor of an error's message, which is the server's reply.
+-- parts it has, when it came, and whether it is the marker of an Esc or the
+-- summary of a compaction. No call carries a word of it, nor of an error's
+-- message, which is the server's reply.
 --
 -- Install: `pigeon install maki` links integrations/maki into maki's package
 -- directory. This file keeps to what Lua 5.2 and Luau share, so
@@ -121,7 +122,8 @@ end
 --   working  maki counts it as working: a turn, a compaction or a task
 --   wait     what it waits on you for
 --   turn     a turn is running
---   cut      when you stopped the turn before that one with Esc, if you did
+--   since    when that turn started, in epoch milliseconds
+--   replaced the newest of its replaced histories that settle has read
 --   ended    how its last turn ended: "" when it finished, otherwise the
 --            error it stopped on
 --   tasks    its background tasks, by id: "subagent", "moved" for a call that
@@ -191,6 +193,12 @@ local function mark_servers(tasks, id, tool, input)
   end
 end
 
+-- now is the time, as maki stamps it on a message.
+local function now()
+  local sec, usec = maki.uv.gettimeofday()
+  return sec * 1000 + math.floor(usec / 1000)
+end
+
 -- histories lists S's histories, newest first: the current one, then each that
 -- a compaction or a rewind replaced.
 local function histories(s)
@@ -223,14 +231,38 @@ local function newest(s, matches)
   end
 end
 
--- cut returns when you stopped a turn in S with Esc, if its history ends there.
-local function cut(s)
-  local messages = maki.session.messages({ session = s.id, last = 1 })
+-- rested returns when the last message of S's HISTORY came, if only a session
+-- at rest ends in it: maki's marker for an Esc, or the summary of a /compact.
+-- After the summary of a compaction inside a turn, maki tells the model to go
+-- on.
+local function rested(s, history)
+  local messages = maki.session.messages({ session = s.id, window = history.id, last = 1 })
   local m = messages and messages[1]
   -- maki shows nothing for a message of its own. You can type the same words.
-  if m and m.display_text == "" and m.content[1] and m.content[1].text == "[Cancelled by user]" then
-    return m.created_at
+  local marker = m and m.display_text == "" and m.content[1] and m.content[1].text == "[Cancelled by user]"
+  return m and (marker or m.compaction) and m.created_at or nil
+end
+
+-- settle ends the turn in S if you stopped it with Esc beside a task, which
+-- sends nothing. Then the history came to rest after the turn started, or did
+-- before a rewind or a compaction replaced it. Until your message lands, it
+-- still ends as the turn before left it.
+local function settle(s)
+  if not s.turn or not next(s.tasks) then
+    return
   end
+  local all = histories(s)
+  for _, history in ipairs(all) do
+    -- maki parses a replaced history whole, so each is read once.
+    if history.id == s.replaced then
+      break
+    end
+    local at = rested(s, history)
+    if at and at > s.since then
+      s.turn = false
+    end
+  end
+  s.replaced = all[2] and all[2].id
 end
 
 -- yours: you wrote M, or sent it as an image. What a tool or a task returned,
@@ -315,13 +347,7 @@ local function show()
     return
   end
   for _, s in ipairs(sessions) do
-    -- An Esc beside a task sends nothing, so only the history can say that the
-    -- turn is over. Until your message lands there, it still ends in the last
-    -- turn's Esc.
-    if s.turn and next(s.tasks) then
-      local at = cut(s)
-      s.turn = at == nil or at == s.cut
-    end
+    settle(s)
   end
   local args = pane_state()
   local now_active = args[1] == "running" or args[1] == "needs-input"
@@ -362,7 +388,10 @@ end
 
 on("TurnStart", function(data)
   local s = session(data.session_id)
-  s.turn, s.ended, s.cut = true, nil, cut(s)
+  s.turn, s.ended, s.since = true, nil, now()
+  -- What was replaced before this turn holds no end of it.
+  local replaced = histories(s)[2]
+  s.replaced = replaced and replaced.id
   -- The text is empty when a task's result started the turn, or an image did.
   if (data.text or "") ~= "" then
     let_go()
@@ -404,12 +433,13 @@ end)
 on("CompactionDone", function(data)
   local s = session(data.session_id)
   -- /compact is no turn. A compaction inside a turn ends nothing.
+  settle(s)
   if not s.turn then
     if not active then
       -- Beside a server maki's status says nothing of it, nor does it of one
       -- shorter than a frame. It is work all the same, and Pigeon drops a done
       -- that follows another.
-      s.turn = true
+      s.turn, s.since = true, now()
       show()
       s.turn = false
     end

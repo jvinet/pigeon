@@ -30,7 +30,7 @@ local function start(opts)
   local t = { calls = {}, log = {}, handlers = {}, reads = {} }
   local tasks = {}
   -- Of each session: its current history, and those it replaced, oldest first.
-  local histories, replaced, unsaved, clock = {}, {}, {}, 0
+  local histories, replaced, unsaved, clock = {}, {}, {}, 1798049000000
 
   -- wait parks the running task until READY returns true.
   local function wait(ready)
@@ -69,6 +69,9 @@ local function start(opts)
     uv = {
       os_getenv = function(name)
         return (opts.env or TMUX)[name]
+      end,
+      gettimeofday = function()
+        return math.floor(clock / 1000), clock % 1000 * 1000
       end,
     },
     json = {
@@ -259,6 +262,16 @@ local function start(opts)
       table.insert(replaced[old.id], old.history)
     end
     unsaved = {}
+  end
+
+  -- rewinds leaves the first KEEP messages of a session's history.
+  function t.rewinds(id, keep)
+    local kept = {}
+    for i = 1, keep do
+      kept[i] = histories[id][i]
+    end
+    replaces(id, kept)
+    t.saves()
   end
 
   -- compacts puts a summary in place of a session's history. After it comes
@@ -716,6 +729,97 @@ case("a turn that starts after an Esc runs, though the history still ends in the
   -- Another Esc, before the message did.
   t.hidden(A, MARKER)
   t.turn(B)
+  expect(t.states(), "off, running, done")
+end)
+
+case("Esc in a turn beside a task, then a rewind: another session's turn still ends in done", function()
+  -- What is left ends in a reply, or in the Esc of an earlier turn.
+  for _, escaped in ipairs({ false, true }) do
+    local t = start()
+    t.status(A, "working")
+    t.turn_starts(A)
+    t.background(A, "call_1", "bash", true)
+    if escaped then
+      t.escapes(A)
+    else
+      t.turn_ends(A)
+    end
+    local kept = escaped and 5 or 4
+    t.turn_starts(A)
+    t.escapes(A)
+    t.rewinds(A, kept)
+    t.turn(B)
+    expect(t.states(), escaped and "off, running, done" or "off, running, done, running, done")
+  end
+end)
+
+case("a turn that starts after an Esc and a rewind runs, even if maki saves the old history late", function()
+  for _, late in ipairs({ false, true }) do
+    local t = start()
+    t.status(A, "working")
+    t.turn_starts(A)
+    t.background(A, "call_1", "bash", true)
+    t.turn_ends(A)
+    t.turn_starts(A)
+    t.escapes(A)
+    local saves = t.saves
+    if late then
+      t.saves = function() end
+    end
+    t.rewinds(A, 4)
+    t.turn_starts(A)
+    saves()
+    t.turn(B)
+    expect(t.states(), "off, running, done, running")
+    -- maki reads a replaced history from disk, so the package does it once.
+    local reads = 0
+    for _, read in ipairs(t.reads) do
+      reads = reads + (read == "1:1" and 1 or 0)
+    end
+    expect(reads, late and 1 or 0)
+  end
+end)
+
+case("Esc in a turn beside a task, then /compact: done, and the next turn runs", function()
+  local t = start()
+  t.status(A, "working")
+  t.turn_starts(A)
+  t.background(A, "call_1", "bash", true)
+  t.turn_ends(A)
+  t.turn_starts(A)
+  t.escapes(A)
+  t.compacts(A)
+  expect(t.states(), "off, running, done, running, done")
+  -- The history still ends in the summary.
+  t.fire("TurnStart", A, { text = PROMPT })
+  t.turn(B)
+  expect(t.states(), "off, running, done, running, done, running")
+end)
+
+case("Esc beside a task, then a /compact that your instructions follow: another session's turn ends in done", function()
+  local t = start()
+  t.status(A, "working")
+  t.turn_starts(A)
+  t.background(A, "call_1", "bash", true)
+  t.turn_ends(A)
+  t.turn_starts(A)
+  t.escapes(A)
+  -- So the history looks like one that was compacted inside a turn.
+  t.compacts(A, "read plan.md again")
+  expect(t.states(), "off, running, done, running")
+  t.turn(B)
+  expect(t.states(), "off, running, done, running, done")
+end)
+
+case("a compaction inside a turn beside a task ends nothing", function()
+  local t = start()
+  t.status(A, "working")
+  t.turn_starts(A)
+  t.background(A, "call_1", "bash", true)
+  t.compacts(A, "go on")
+  t.turn(B)
+  expect(t.states(), "off, running")
+  t.turn_ends(A)
   expect(t.states(), "off, running, done")
 end)
 

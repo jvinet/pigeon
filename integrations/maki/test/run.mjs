@@ -283,6 +283,17 @@ class Maki {
 		await this.shows("Cancelled");
 	}
 
+	/** Rewinds to before your last message, with Esc twice once no turn runs. */
+	async rewind() {
+		this.key("Escape");
+		await this.shows("esc again to rewind");
+		this.key("Escape");
+		// The picker opens on your last message.
+		await this.shows("Enter rewind");
+		this.key("Enter");
+		await this.until(() => !/Enter rewind|holding/.test(this.screen()));
+	}
+
 	/** Runs /compact, until maki shows that it is over. */
 	async compact() {
 		this.say("/compact");
@@ -557,6 +568,42 @@ const cases = [
 			await maki.turns("done");
 			maki.say("fail 400");
 			await maki.turns("running", "done (error)");
+		},
+	},
+	{
+		name: "Esc in a turn beside a server, then a rewind: the turns of another session still end in done",
+		args: ["--yolo"],
+		async play(maki) {
+			await maki.ready();
+			maki.say(`server ${SERVE}`);
+			await maki.turns("running", "done");
+			maki.say("hold");
+			await maki.shows("holding");
+			await maki.turns("running");
+			await maki.stopTurn();
+			await maki.rewind();
+			await maki.newSession();
+			maki.say("hello");
+			await maki.turns("done");
+			maki.say("fail 400");
+			await maki.turns("running", "done (error)");
+		},
+	},
+	{
+		name: "Esc in a turn beside a server, then /compact: done, as after any /compact",
+		args: ["--yolo"],
+		async play(maki) {
+			await maki.ready();
+			maki.say(`server ${SERVE}`);
+			await maki.turns("running", "done");
+			maki.say("hold");
+			await maki.shows("holding");
+			await maki.turns("running");
+			await maki.stopTurn();
+			maki.say("/compact");
+			await maki.turns("done");
+			maki.say("hello");
+			await maki.turns("running", "done");
 		},
 	},
 	{

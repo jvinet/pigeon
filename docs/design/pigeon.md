@@ -388,8 +388,16 @@ an Esc must not bring back a done that you have already seen.
   But maki ends the history with a marker of its own, so whenever the package
   works out the state, it reads the last message of each session that has both a
   turn and a task. `TurnStart` comes before your message lands, so a turn that
-  follows an Esc starts with the old marker still last. The package notes that
-  marker's time as a turn starts, and a marker counts only if it is another one.
+  follows an Esc starts with the old marker still last: only a marker newer than
+  the turn's start counts. A rewind or a compaction replaces the history that
+  ended in the marker, so the package also reads the end of each one replaced
+  since the turn started.
+- **`/compact` after such an Esc** is the turn's end as well. It leaves the
+  history ending in its summary, while maki follows the summary of a compaction
+  inside a turn with a nudge to go on. So the package knows a `/compact` as its
+  `CompactionDone` comes, when maki may not have saved the replaced history yet.
+  With `agent.post_compaction_instructions` set, those come last in both cases,
+  and the Esc shows only at the next event, by the replaced history.
 - **How a model writes the call.** `ToolDone` has the input as the model wrote
   it, before maki converts it. maki takes `"true"` for `true`, and in a batch a
   string of JSON for the list or for a call, one call with no list, parameters
@@ -434,7 +442,8 @@ an Esc must not bring back a done that you have already seen.
 - **What it reads.** Of a tool's input, whether it asks for the background,
   never the command. Of the prompt, whether there is one. Of the history, each
   message's role, kind, time and receipts, what kinds of parts it has, and
-  whether it is maki's marker for an Esc. No call to Pigeon carries any of it.
+  whether it is maki's marker for an Esc or a compaction's summary. No call to
+  Pigeon carries any of it.
   maki cuts the prompt, the tool's input and a compaction's summary out of the
   events of a package without the `session_read` permission, and warns on screen
   about each such event the package listens for (`TurnStart`, `ToolDone`,
@@ -943,6 +952,7 @@ events, in order; `status` is `SessionStatusChanged`, `task` is
 | A turn while that command ran              | `TurnStart`, `TurnEnd`: the status stayed `working`                                                                               |
 | A task stopped in `/tasks`                 | task `cancelled`, alone while another task runs; otherwise status `idle` came first                                               |
 | Esc, twice, in such a turn                 | none                                                                                                                              |
+| A rewind (Esc, twice, once no turn runs)   | none                                                                                                                              |
 | `/new`, `/reload`, `/exit`                 | `SessionEnd`, with `reset`, `reload` and `shutdown`                                                                               |
 
 **V25, measured** on a shared Linux VM (8 cores, load average 1.3), 100 calls
@@ -972,8 +982,12 @@ have the role `user`:
 | The question that a compaction answers | `text`        | The summary after it, the assistant's, has `compaction`   |
 
 `maki.session.windows` lists the session's histories, the current one and each
-that a compaction or a rewind replaced (2026-12-23). A `/compact` left
-the question and the summary in the current one.
+that a compaction or a rewind replaced (2026-12-23). After Esc and a rewind, the
+replaced one ended in the marker, and the current one in what came before the
+rewound message: a reply, or the marker of an earlier Esc. A `/compact` left the
+question and the summary, with the summary last. After a compaction inside a
+turn, a nudge that maki hides came last. As its `CompactionDone` came, the
+replaced history was not listed yet; at the turn's end it was.
 
 Reading the last message of a history with 4,096 messages of 4,000 characters
 took 0.014 ms of CPU time at the median of 20 reads (at most 0.06 ms), the last
@@ -982,8 +996,8 @@ event of a session with a turn and a task, and goes further back only at a
 turn's end beside a call you moved. maki parses a replaced history from disk at
 each read: with 4,096 such messages (16.8 MB), the last message took 30 ms and
 all of it 60 ms at the median of 20 reads (at most 38 and 72 ms), where the list
-of histories took 0.08 ms. So the package reads one only for a receipt or a
-message that a compaction took away.
+of histories took 0.08 ms. So the package reads each one once for an Esc, and
+all of it only for a receipt or a message that a compaction took away.
 
 **V18, measured** end to end, with a kingpin build that has the `notify`
 setting and the fake claude and gh of kingpin's own test suite, each run from an
@@ -1146,11 +1160,12 @@ an agent in another terminal.
   stays on running a little long. But the turn never ended for the package, so
   while the server ran, no turn in another session showed done, or its error.
   The history has the Esc, so the package now reads it there.
-- **`/compact` after an Esc beside a task can't clear the pane.** The Esc sends
-  no event, and the compaction replaces the history that ended in its marker. So
-  to the package its turn still runs, and a compaction can happen inside a turn.
-  By maki's source, `AutoCompacting` comes before one that maki starts there,
-  but not before one that a plugin asks for, so it can't tell the two apart.
+- **A rewind or `/compact` hid the Esc again.** Both replace the history that
+  ended in the marker, and the third cut read only the current one, so a done in
+  maki's other sessions was lost as before. The package now reads the end of the
+  replaced ones too. It goes by the time a turn started, not by the marker that
+  was last then: after a rewind the current history may end in an older marker,
+  and maki may save the replaced one only after the next turn starts.
 - **A compaction hid the receipts.** After one, an image alone no longer let go
   of a server you had moved, because its receipt was gone from the history.
 - **The history's `user` messages are mostly not yours.** A search that takes
