@@ -37,11 +37,26 @@ const log = path.join(tmp, "pigeon.log");
 const READ_IT = "read the result";
 const SECRET = "the server's own words";
 
+// How a model may write a call that starts a command in the background. maki
+// takes each, and hands a package what the model wrote. Each has a maki of its
+// own below: beside another server, a pane left on running would look like the
+// start of the next turn.
+const quick = { tool: "bash", parameters: { command: "true", description: "a call that ends" } };
+const SHAPES = {
+	server: (bash) => ["bash", { ...bash, background: true }],
+	"server-flag-as-text": (bash) => ["bash", { ...bash, background: "True" }],
+	batch: (bash) => ["batch", { tool_calls: [quick, { tool: "bash", parameters: { ...bash, background: true } }] }],
+	"batch-flag-beside": (bash) => ["batch", { tool_calls: [quick, { tool: "bash", background: true, parameters: bash }] }],
+	"batch-prefix": (bash) => ["batch", { tool_calls: [quick, { tool: "functions.bash", ...bash, background: true }] }],
+	"batch-list-as-text": (bash) => ["batch", { tool_calls: JSON.stringify([quick, { tool: "bash", ...bash, background: true }]) }],
+	"batch-call-as-text": (bash) => ["batch", { tool_calls: [quick, JSON.stringify({ tool: "bash", ...bash, background: true })] }],
+	"batch-no-list": (bash) => ["batch", { tool_calls: { tool: "bash", ...bash, background: true } }],
+};
+
 /**
  * The model. The last line of the last user message says what it does:
  *   bash CMD     asks for a bash call
- *   server CMD   asks for a bash call in the background
- *   batch CMD    asks for the same in a batch, after a call that ends
+ *   SHAPE CMD    asks for one in the background, written as SHAPES has it
  *   hold         starts a reply, and never ends it
  *   fail STATUS  refuses the request
  * It replies to anything else, and to a tool's result, with a line of text.
@@ -60,7 +75,7 @@ const model = http.createServer((req, res) => {
 		const text = (c) => (typeof c === "string" ? c : (c ?? []).map((p) => p.text ?? "").join("\n"));
 		const said = text(messages.findLast((m) => m.role === "user")?.content).trim().split("\n").pop().trim();
 		const afterTool = messages.at(-1).role === "tool";
-		const [, verb, arg] = (!afterTool && /^(bash|server|batch|hold|fail) ?(.*)$/.exec(said)) || [];
+		const [, verb, arg] = (!afterTool && /^([a-z-]+) ?(.*)$/.exec(said)) || [];
 		if (verb === "fail") {
 			res.statusCode = Number(arg);
 			return json({ error: { message: SECRET, type: "invalid_request_error" } });
@@ -69,10 +84,9 @@ const model = http.createServer((req, res) => {
 		const send = (delta, finish_reason = null) =>
 			res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] })}\n\n`);
 		if (verb === "hold") return send({ role: "assistant", content: "holding" });
-		if (verb) {
-			const bash = { command: arg, description: "a stub's command", background: verb !== "bash" || undefined };
-			const quick = { tool: "bash", parameters: { command: "true", description: "a call that ends" } };
-			const [name, args] = verb === "batch" ? ["batch", { tool_calls: [quick, { tool: "bash", parameters: bash }] }] : ["bash", bash];
+		if (verb === "bash" || Object.hasOwn(SHAPES, verb)) {
+			const bash = { command: arg, description: `the stub's ${verb}` };
+			const [name, args] = verb === "bash" ? ["bash", bash] : SHAPES[verb](bash);
 			const call = { index: 0, id: `call_${++calls}`, type: "function" };
 			send({ role: "assistant", tool_calls: [{ ...call, function: { name, arguments: JSON.stringify(args) } }] });
 			send({}, "tool_calls");
@@ -128,6 +142,7 @@ process.on("exit", () => {
 });
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => process.exit(1));
 
+const pigeon = (...args) => run(path.join(repo, "bin/pigeon"), ...args);
 const logLines = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n") : []);
 
 /** A maki in a pane of its own, and the changes of state the case expects of it. */
@@ -199,6 +214,56 @@ class Maki {
 		await this.shows("[BUILD]");
 	}
 
+	/** Has the model run CMD, and moves the call to the background, as you would: the task is then maki's NTH. */
+	async move(cmd, nth = 1) {
+		const replies = () => this.screen().split(READ_IT).length;
+		const before = replies();
+		this.say(`bash ${cmd}`);
+		await this.shows("ctrl+b background");
+		// A model takes far longer than a frame to reply. On a busy machine the
+		// stub doesn't, and the turn then ends before maki reports the task.
+		const resume = pause();
+		this.key("C-b");
+		await this.until(() => new RegExp(` ${nth} tasks? Ctrl`).test(this.screen()));
+		resume();
+		await this.until(() => replies() > before);
+	}
+
+	/** Opens a second session, and turns to it. */
+	async newSession() {
+		this.key("C-p");
+		await this.shows("Ctrl+N");
+		this.key("C-n");
+		await this.until(() => !/Ctrl\+N|holding|read the result/.test(this.screen()));
+	}
+
+	/** Stops the task that the model started with VERB, in /tasks. */
+	async stop(verb) {
+		this.say("/tasks");
+		await this.shows("● Main");
+		// The filter hides every row but the task's, which is then the one chosen.
+		tmux("send-keys", "-t", this.pane, "-l", `stub's ${verb}`);
+		await this.shows(`❯ stub's ${verb}`);
+		this.key("C-s");
+		await this.shows("Finished");
+		// The first Escape clears the filter, the second closes the list.
+		this.key("Escape");
+		await this.shows("● Main");
+		this.key("Escape");
+		await this.until(() => !this.screen().includes("● Main"));
+	}
+
+	/** Reloads maki, until its new packages have loaded and it takes keys. */
+	async reload() {
+		const before = loads();
+		this.say("/reload");
+		await this.until(() => loads() > before);
+		// Enter counts only once maki has read what came before it.
+		tmux("send-keys", "-t", this.pane, "-l", "x");
+		await this.shows("❯ x");
+		this.key("BSpace");
+	}
+
 	async quit() {
 		this.key("C-c", "C-c");
 		await this.until(() => this.get("#{pane_dead}") === "1");
@@ -213,6 +278,39 @@ class Maki {
 		if (left) throw new Error(`the pane still holds: ${left}`);
 	}
 }
+
+// A server. It ends with the test's directory, if maki leaves it running.
+const SERVE = "while [ -e serve ]; do sleep 0.1; done";
+fs.writeFileSync(path.join(work, "serve"), "");
+// A command whose hangman client waits, once the file ask is there. It names
+// the client in the file client, and outlives it.
+fs.writeFileSync(
+	path.join(work, "request.sh"),
+	`until [ -e ask ]; do sleep 0.1; done
+sh -c '${SERVE}' &
+echo $! >client
+HANGMAN_PID=$! HANGMAN_REQUEST_CODE=E2EX '${repo}/bin/pigeon' hook hangman wait
+wait
+${SERVE}
+`,
+);
+const runs = (pid) => {
+	try {
+		return process.kill(pid, 0);
+	} catch {
+		return false;
+	}
+};
+
+// A package that says when maki has loaded its packages, at a start or a /reload.
+const probe = path.join(env.XDG_DATA_HOME, "maki/site/pack/test/start/loads");
+fs.mkdirSync(path.join(probe, "plugin"), { recursive: true });
+fs.writeFileSync(path.join(probe, "plugin.toml"), "[permissions]\nrun = true\n");
+fs.writeFileSync(path.join(probe, "plugin/loads.lua"), `maki.async.spawn(function()
+  maki.fn.jobwait(maki.fn.jobstart({ "sh", "-c", "echo loaded >>loads" }))
+end)
+`);
+const loads = () => (fs.existsSync(path.join(work, "loads")) ? fs.readFileSync(path.join(work, "loads"), "utf8").split("\n").length : 0);
 
 const cases = [
 	{
@@ -259,14 +357,12 @@ const cases = [
 			await maki.turns("running", "done (error)");
 		},
 	},
-	...["server", "batch"].map((verb) => ({
-		name: `a ${verb === "batch" ? "server in a batch" : "server"}, which the model started in the background: each turn still ends in done`,
+	...Object.keys(SHAPES).map((verb) => ({
+		name: `a server that the model started in the background, written as ${verb}: each turn still ends in done`,
 		args: ["--yolo"],
 		async play(maki) {
 			await maki.ready();
-			// It ends with the test's directory, if maki leaves it running.
-			fs.writeFileSync(path.join(work, "serve"), "");
-			maki.say(`${verb} while [ -e serve ]; do sleep 0.1; done`);
+			maki.say(`${verb} ${SERVE}`);
 			await maki.turns("running", "done");
 			maki.say("hello");
 			await maki.turns("running", "done");
@@ -277,14 +373,69 @@ const cases = [
 		args: ["--yolo"],
 		async play(maki) {
 			await maki.ready();
-			maki.say("bash until [ -e go ]; do sleep 0.1; done");
-			await maki.shows("ctrl+b background");
-			maki.key("C-b");
-			await maki.shows(READ_IT);
+			await maki.move("until [ -e go ]; do sleep 0.1; done");
 			fs.writeFileSync(path.join(work, "go"), "");
 			// The turn that the result woke, not the one before it.
 			await maki.shows("a reply");
 			await maki.turns("running", "done");
+		},
+	},
+	{
+		name: "a server you moved to the background: each turn you start after it ends in done, or in its error",
+		args: ["--yolo"],
+		async play(maki) {
+			await maki.ready();
+			await maki.move(SERVE);
+			await maki.turns("running");
+			maki.say("hello");
+			await maki.turns("done");
+			maki.say("fail 400");
+			await maki.turns("running", "done (error)");
+		},
+	},
+	{
+		name: "a server you moved to the background in one session: a turn in another ends in done",
+		args: ["--yolo"],
+		async play(maki) {
+			await maki.ready();
+			await maki.move(SERVE);
+			await maki.newSession();
+			maki.say("hello");
+			await maki.turns("running", "done");
+		},
+	},
+	{
+		name: "a moved call that you stop, beside a server: done, though it wakes no turn",
+		args: ["--yolo"],
+		async play(maki) {
+			await maki.ready();
+			maki.say(`server ${SERVE}`);
+			await maki.turns("running", "done");
+			await maki.move(SERVE, 2);
+			await maki.turns("running");
+			await maki.stop("bash");
+			await maki.turns("done");
+		},
+	},
+	{
+		name: "a task that you stop: the done that Pigeon held back for the task's hangman request",
+		args: ["--yolo"],
+		async play(maki) {
+			await maki.ready();
+			maki.say("server exec sh request.sh");
+			await maki.turns("running", "done");
+			fs.writeFileSync(path.join(work, "ask"), "");
+			await maki.until(() => maki.get("#{@pigeon-hold}"));
+			maki.say("hello");
+			await maki.turns("running");
+			await maki.until(() => logLines().some((l) => l.includes(`maki done: pane ${maki.pane} holds hangman request`)));
+			// maki kills the client as it reports the stop, and either may come
+			// first for Pigeon. Here the client is gone before.
+			const client = Number(fs.readFileSync(path.join(work, "client"), "utf8"));
+			process.kill(client, "SIGKILL");
+			await maki.until(() => !runs(client));
+			await maki.stop("server");
+			await maki.turns("done");
 		},
 	},
 	{
@@ -306,10 +457,7 @@ const cases = [
 			await maki.ready();
 			maki.say("hold");
 			await maki.shows("holding");
-			maki.key("C-p");
-			await maki.shows("Ctrl+N");
-			maki.key("C-n");
-			await maki.until(() => !/Ctrl\+N|holding/.test(maki.screen()));
+			await maki.newSession();
 			maki.say("bash echo hi");
 			await maki.turns("running", "needs-input (Permission requested: bash)");
 			maki.key("y");
@@ -334,7 +482,7 @@ const cases = [
 			await maki.ready();
 			maki.say("hello");
 			await maki.turns("running", "done");
-			maki.say("/reload");
+			await maki.reload();
 			await maki.turns("off");
 			maki.say("hello");
 			await maki.turns("running", "done");
@@ -344,7 +492,7 @@ const cases = [
 
 console.log(run(makiBin, "--version").trim());
 tmux("-f", "/dev/null", "new-session", "-d", "-x", "120", "-y", "40", "cat", ";", "set-option", "-g", "remain-on-exit", "on");
-run(path.join(repo, "bin/pigeon"), "install", "maki");
+pigeon("install", "maki");
 
 let passed = 0;
 for (const c of cases) {
