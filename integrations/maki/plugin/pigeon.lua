@@ -12,8 +12,8 @@
 --   CompactionDone                     on, once maki is no longer working
 --   SessionStatusChanged: idle, with   off (Esc)
 --   nothing finished
---   SessionEnd                         off, unless another session of this maki
---                                      has something to show
+--   SessionEnd                         off, as maki quits or reloads; for a
+--                                      session you close, what the others show
 --
 -- Measured on maki 0.8.2 (docs/design/pigeon.md, V21 to V25):
 --
@@ -239,8 +239,9 @@ local function show()
   end
 end
 
--- quit clears the pane before maki exits: maki waits for this handler. It
--- fires once per session, and nothing may follow the off.
+-- quit clears the pane before maki exits, or reloads, perhaps without this
+-- package: maki waits for this handler. It fires once per session, and nothing
+-- may follow the off.
 local function quit()
   if quitting then
     return
@@ -333,9 +334,9 @@ on("TaskStatusChanged", function(data)
 end)
 
 on("SessionEnd", function(data)
-  if data.reason == "shutdown" or data.reason == "completed" then
+  if data.reason == "shutdown" or data.reason == "completed" or data.reason == "reload" then
     quit()
-  elseif data.reason ~= "reload" then
+  else
     drop(data.session_id)
     show()
   end

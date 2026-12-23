@@ -336,7 +336,7 @@ on maki 0.8.2 (V21 to V25), the release that `plugin.toml` asks for:
 | `CompactionDone`       | `session_id`                                 | A `/compact` finished, unless a turn runs                                    |
 | `ToolDone`             | `tool`, `tool_id`, `input`                   | Which commands the model itself sent to the background                       |
 | `TaskStatusChanged`    | `id`, `status`                               | Which background tasks run                                                   |
-| `SessionEnd`           | `reason`                                     | `shutdown` and `completed`: maki quits. `reload`: nothing. Others: forget it |
+| `SessionEnd`           | `reason`                                     | `shutdown`, `completed`, `reload`: the package ends. Others: forget it       |
 
 After each event the package works out the pane's state from all of maki's
 sessions, and runs `pigeon state maki` only when that changed:
@@ -389,7 +389,8 @@ an Esc must not bring back a done that you have already seen.
   starts a coroutine, and a semaphore lets one call run at a time, in order.
   Only the handler of `SessionEnd` waits, because maki waits for it, up to 2 s,
   before it exits. What was still queued is dropped then, and nothing follows
-  the off.
+  the off. A `/reload` is the same: the next load sends an off of its own, but
+  only if the package is still installed.
 - **maki's pid.** No function of its API gives it. But maki itself starts each
   job, so the package runs `sh -c 'exec "$0" "$@" --pid "$PPID"'`: the parent of
   that `sh` is maki, the process that owns the pane's terminal. A `maki -p` that

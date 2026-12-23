@@ -488,6 +488,23 @@ const cases = [
 			await maki.turns("running", "done");
 		},
 	},
+	{
+		name: "/reload once Pigeon is uninstalled: off, and no turn shows after it",
+		async play(maki) {
+			await maki.ready();
+			maki.say("hello");
+			await maki.turns("running", "done");
+			pigeon("uninstall", "maki");
+			try {
+				await maki.reload();
+				await maki.turns("off");
+				maki.say("hello");
+				await maki.until(() => maki.screen().split("a reply").length > 2);
+			} finally {
+				pigeon("install", "maki");
+			}
+		},
+	},
 ];
 
 console.log(run(makiBin, "--version").trim());

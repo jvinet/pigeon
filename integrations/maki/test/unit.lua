@@ -623,16 +623,10 @@ case("a session that is closed or replaced no longer counts", function()
   end
 end)
 
-case("/reload sends nothing: the next load sends off", function()
-  local t = start()
-  t.status(A, "working")
-  t.fire("SessionEnd", A, { reason = "reload", deadline_ms = 1999 })
-  expect(t.states(), "off, running")
-end)
-
 case("quitting: off is last, sent once the call in flight ends, and maki waits for it", function()
-  -- A headless maki -p ends with completed.
-  for _, reason in ipairs({ "shutdown", "completed" }) do
+  -- A headless maki -p ends with completed. After a /reload, the next load may
+  -- be without this package.
+  for _, reason in ipairs({ "shutdown", "completed", "reload" }) do
     local t = start()
     t.finish()
     t.status(A, "working")

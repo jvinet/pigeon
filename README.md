@@ -368,7 +368,7 @@ asks to run a program, to read the environment, and to read the session.
 | `TurnError`                                          | done, with the error `error`                                                     |
 | `CompactionDone`, for `/compact`                     | done                                                                             |
 | `SessionStatusChanged`: `idle`, and no turn finished | off: Esc                                                                         |
-| `SessionEnd`: maki quits, or `/new`                  | off                                                                              |
+| `SessionEnd`: maki quits or reloads, or `/new`       | off                                                                              |
 
 - **One maki can have several sessions open.** The pane shows the most urgent:
   needs-input, then running, then an error, then done.
@@ -717,19 +717,20 @@ pass it.
   `question: Color`; a finished run turned it red; Esc turned it off; quitting
   cleared it. A second TUI on the same server colored only its own pane. A
   needs-input answered within the settle delay sent no push.
-- maki (`make test-maki`): 36 unit tests of the package in plain Lua, against a
+- maki (`make test-maki`): 35 unit tests of the package in plain Lua, against a
   fake maki that fires events in the order the real one does: each way a turn
   ends, prompts, several sessions, `/compact`, background calls, stopping them,
   servers and batches of them in each shape that maki takes, call order, a call
   that hangs or fails, quitting, outside tmux, and that no call carries the
-  prompt or the server's words. Then 21 cases in a real maki 0.8.2, in panes of
+  prompt or the server's words. Then 22 cases in a real maki 0.8.2, in panes of
   a private tmux server, with a stub model and this checkout's `bin/pigeon`,
   each comparing every change of the pane's state: a turn, a prompt on the
   command line, a permission prompt, Esc and a refused request, a server alone,
   in a batch and in six more shapes, a call moved to the background with
   Ctrl+B, turns beside a moved server in the same session and in another, a
   moved call and a hangman request's task stopped in `/tasks`, `/compact`, two
-  sessions, a `maki -p` the agent runs, and `/reload`. Run 100 times, 20 at once, every case passed.
+  sessions, a `maki -p` the agent runs, and `/reload`, with Pigeon installed and
+  uninstalled. Run 100 times, 20 at once, every case passed.
 - maki by hand (2026-12-22), the same way: a question; a plan, from `Plan ready`
   to its approval; Ctrl+C while running, done and at a prompt; `/exit`; a
   package installed into a running maki, which `/reload` loaded. A maki killed
